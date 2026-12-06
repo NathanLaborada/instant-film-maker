@@ -29,6 +29,16 @@ def test_film_look_fades_blacks_and_caps_whites():
     assert white[2] < 250 and white[0] > white[2], white  # capped and warm
 
 
+def test_preview_scale_and_render_file():
+    small = p.make_polaroid(Image.new("RGB", (1600, 1000)), px_per_mm=6)  # GUI preview size
+    assert small.size == (108 * 6, 86 * 6), small.size
+    with tempfile.TemporaryDirectory() as d:
+        src = Path(d) / "shot.png"
+        Image.new("RGB", (900, 1200), (90, 140, 200)).save(src)
+        dest = p.render_file(src, d, "cap", "aug")
+        assert dest.name == "shot_polaroid.jpg" and Image.open(dest).size == (54 * p.PX_PER_MM, 86 * p.PX_PER_MM)
+
+
 def test_read_captions():
     with tempfile.TemporaryDirectory() as d:
         f = Path(d) / "captions.txt"
@@ -40,5 +50,6 @@ def test_read_captions():
 if __name__ == "__main__":
     test_frame_sizes_and_layout()
     test_film_look_fades_blacks_and_caps_whites()
+    test_preview_scale_and_render_file()
     test_read_captions()
     print("all checks passed")

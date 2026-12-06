@@ -15,6 +15,7 @@ Turn a folder of ordinary photos into scanned-looking instant-film prints — wh
 - Handwritten caption on the bottom strip, auto-sized and wrapped to fit, tilted slightly like a pen note
 - Optional small date line on the top border (`august '26`)
 - Per-photo captions from a simple `captions.txt` file
+- A simple window with a live preview: type a caption and date for each photo and see the print update
 - Fixes phone photo rotation (EXIF) and skips unreadable files without stopping the batch
 - One dependency: [Pillow](https://python-pillow.org/)
 
@@ -28,6 +29,23 @@ cd instant-film-maker
 pip install -r requirements.txt
 ```
 
+### Using the window
+
+```bash
+python gui.py
+```
+
+![The Instant Film Maker window: photo list, caption and date boxes on the left, live preview on the right](docs/gui.jpg)
+
+1. Click **Add photos…** and pick one or more photos.
+2. Click a photo in the list, then type its **caption** (press Enter for a second line) and **date**. The preview updates as you type.
+3. **Use this date for all photos** copies the date to every photo in the list.
+4. Click **Save all…**, choose a folder, and every photo is saved there as a full-size `<name>_polaroid.jpg`.
+
+If the photos' folder has a `captions.txt` (see below), its captions are filled in automatically. The preview is drawn smaller than the saved print so it keeps up with typing.
+
+### Using the command line
+
 Put your photos in a folder (say `photos/`), then:
 
 ```bash
@@ -39,7 +57,7 @@ IMG_0412.jpg -> output\IMG_0412_polaroid.jpg
 IMG_0415.jpg -> output\IMG_0415_polaroid.jpg
 ```
 
-On Windows, use `py` instead of `python` if `python` isn't on your PATH.
+On Windows, use `py` instead of `python` if `python` isn't on your PATH. On Linux, the window needs Tk: `sudo apt install python3-tk` (Debian/Ubuntu).
 
 ## Usage
 
@@ -116,7 +134,7 @@ Each photo goes through three steps in [`make_polaroid()`](polaroid.py):
 python test_polaroid.py
 ```
 
-Checks frame sizes for all three formats, that the photo keeps its colour, that the border stays paper-coloured, that the caption is drawn, the tone curve, and the captions file parser. The checks are plain `test_*` functions, so `pytest` collects them too if you have it.
+Checks frame sizes for all three formats, that the photo keeps its colour, that the border stays paper-coloured, that the caption is drawn, the tone curve, the small preview size, saving a file, and the captions file parser. The checks are plain `test_*` functions, so `pytest` collects them too if you have it.
 
 ## Known limitations
 
@@ -127,7 +145,7 @@ Checks frame sizes for all three formats, that the photo keeps its colour, that 
 
 ## Tech stack
 
-Python 3 · Pillow
+Python 3 · Pillow · tkinter (built into Python) for the window
 
 ## License
 

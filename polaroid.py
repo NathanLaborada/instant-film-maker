@@ -123,10 +123,10 @@ def handwrite(frame, text, box, font_path, align="center", max_lines=2, angle=-1
     frame.paste(layer, (x0, y0), layer)
 
 
-def make_polaroid(photo, caption="", date="", font_path=None, preset=PRESET, fmt=None):
+def make_polaroid(photo, caption="", date="", font_path=None, preset=PRESET, fmt=None, px_per_mm=PX_PER_MM):
     photo = ImageOps.exif_transpose(photo).convert("RGB")  # phones store rotation in EXIF
     fw, fh, pw, ph, top = FORMATS[fmt or pick_format(*photo.size)]
-    s = PX_PER_MM
+    s = px_per_mm  # lower it for fast previews
     frame = add_noise(Image.new("RGB", (fw * s, fh * s), PAPER), 3)  # faint paper texture
     x0, y0 = (fw - pw) * s // 2, top * s
     x1, y1 = x0 + pw * s, y0 + ph * s
@@ -137,6 +137,15 @@ def make_polaroid(photo, caption="", date="", font_path=None, preset=PRESET, fmt
     if date:
         handwrite(frame, date, (x0, 0, x1, y0), font_path, align="left", max_lines=1, angle=0, scale=0.45)
     return frame
+
+
+def render_file(path, out_dir, caption="", date="", font_path=None):
+    """Make the print for one photo file and save it as <name>_polaroid.jpg in out_dir."""
+    with Image.open(path) as im:
+        result = make_polaroid(im, caption, date, font_path)
+    dest = Path(out_dir) / f"{Path(path).stem}_polaroid.jpg"
+    result.save(dest, quality=92)
+    return dest
 
 
 def read_captions(path):
@@ -179,15 +188,10 @@ def main(argv=None):
     for f in photos:
         caption = read_captions(args.captions or f.parent / "captions.txt").get(f.name.lower(), args.caption)
         try:
-            with Image.open(f) as im:
-                result = make_polaroid(im, caption, args.date, font)
+            print(f"{f.name} -> {render_file(f, args.out, caption, args.date, font)}")
         except OSError as e:  # unreadable or unsupported file: skip it, keep the batch going
             print(f"Skipped {f.name}: {e}", file=sys.stderr)
             failed += 1
-            continue
-        dest = args.out / f"{f.stem}_polaroid.jpg"
-        result.save(dest, quality=92)
-        print(f"{f.name} -> {dest}")
     return 1 if failed else 0
 
 
