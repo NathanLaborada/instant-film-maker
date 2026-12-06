@@ -12,10 +12,11 @@ Turn a folder of ordinary photos into scanned-looking instant-film prints — wh
 
 - Instant-film colour preset: lifted blacks, softer contrast, warm highlights, cool shadows, slight blur and grain
 - Real Instax proportions, picked automatically: **wide** for landscape photos, **mini** for portrait, **square** for square-ish
-- Handwritten caption on the bottom strip, auto-sized and wrapped to fit, tilted slightly like a pen note
+- Handwritten caption in a wax-crayon style on the bottom strip, auto-sized and wrapped to fit, tilted slightly
 - Optional small date line on the top border (`august '26`)
+- Colour presets: black-white, muted, natural, film, vivid
 - Per-photo captions from a simple `captions.txt` file
-- A simple window with a live preview: type a caption and date for each photo and see the print update
+- A simple window with a live preview that fits itself to the window: add or remove photos, type a caption and date for each, and see the print update
 - Fixes phone photo rotation (EXIF) and skips unreadable files without stopping the batch
 - One dependency: [Pillow](https://python-pillow.org/)
 
@@ -37,12 +38,13 @@ python gui.py
 
 ![The Instant Film Maker window: photo list, caption and date boxes on the left, live preview on the right](docs/gui.jpg)
 
-1. Click **Add photos…** and pick one or more photos.
+1. Click **Add photos…** and pick one or more photos. Added the wrong one? Select it and click **Remove photo** (or press Delete).
 2. Click a photo in the list, then type its **caption** (press Enter for a second line) and **date**. The preview updates as you type.
 3. **Use this date for all photos** copies the date to every photo in the list.
-4. Click **Save all…**, choose a folder, and every photo is saved there as a full-size `<name>_polaroid.jpg`.
+4. Pick a **Colour** level for the batch: `black-white`, `muted`, `natural`, `film` (default) or `vivid`.
+5. Click **Save all…**, choose a folder, and every photo is saved there as a full-size `<name>_polaroid.jpg`.
 
-If the photos' folder has a `captions.txt` (see below), its captions are filled in automatically. The preview is drawn smaller than the saved print so it keeps up with typing.
+The preview resizes to fit the window, however big the original photo is; drag the window larger for a bigger preview. It's drawn at a lower resolution than the saved print so it keeps up with typing. If the photos' folder has a `captions.txt` (see below), its captions are filled in automatically.
 
 ### Using the command line
 
@@ -62,7 +64,7 @@ On Windows, use `py` instead of `python` if `python` isn't on your PATH. On Linu
 ## Usage
 
 ```text
-python polaroid.py INPUTS... [-o OUT] [-c CAPTION] [-d DATE] [--captions FILE] [--font FONT]
+python polaroid.py INPUTS... [-o OUT] [-c CAPTION] [-d DATE] [-s SATURATION] [--captions FILE] [--font FONT]
 ```
 
 | Option | What it does | Default |
@@ -71,6 +73,7 @@ python polaroid.py INPUTS... [-o OUT] [-c CAPTION] [-d DATE] [--captions FILE] [
 | `-o`, `--out` | Folder for the finished prints, saved as `<name>_polaroid.jpg` | `output` |
 | `-c`, `--caption` | Caption for every photo that has none in `captions.txt` | none |
 | `-d`, `--date` | Small text on the top border | none |
+| `-s`, `--saturation` | Colour level: `black-white`, `muted`, `natural`, `film`, `vivid` | `film` |
 | `--captions` | Path to a captions file | `captions.txt` next to the photos |
 | `--font` | A `.ttf` / `.otf` handwriting font | see [Fonts](#fonts) |
 
@@ -98,7 +101,7 @@ The whole look lives in the `PRESET` dictionary at the top of [`polaroid.py`](po
 
 | Key | Effect | Try |
 |---|---|---|
-| `saturation` | Colour intensity (1 = unchanged) | `0.85` muted, `1.2` punchy |
+| `saturation` | Colour intensity (1 = unchanged). Overridden by `--saturation` / the Colour dropdown, whose levels live in `SATURATION_PRESETS` | `0.85` muted, `1.2` punchy |
 | `contrast` | Below 1 flattens the image like film | `0.85`–`1.0` |
 | `fade` | Lifts black to grey for the washed-out look | `0` – `0.2` |
 | `white_point` | Caps highlights so whites look like paper | `0.93` – `1.0` |
@@ -107,7 +110,7 @@ The whole look lives in the `PRESET` dictionary at the top of [`polaroid.py`](po
 | `softness` | Blur, scaled to image width | `0` for sharp |
 | `grain` | Film grain strength | `0` off, `12` heavy |
 
-Frame colour (`PAPER`), caption ink colour (`INK`) and output resolution (`PX_PER_MM`, default 20 → 2160 × 1720 for wide prints) are constants just below it.
+Set `CRAYON = False` for clean pen lettering instead of crayon. Frame colour (`PAPER`), caption ink colour (`INK`) and output resolution (`PX_PER_MM`, default 20 → 2160 × 1720 for wide prints) are constants just below it.
 
 ## Fonts
 
@@ -127,6 +130,7 @@ Each photo goes through three steps in [`make_polaroid()`](polaroid.py):
 1. **Crop to film size.** The photo's aspect ratio picks an Instax format, and the photo is centre-cropped to that film's picture area (e.g. 99 × 62 mm for wide).
 2. **Film look.** Saturation and contrast are adjusted with `ImageEnhance`, then a per-channel tone curve (one 256-entry lookup table per colour) does the fade and the split toning in a single pass: `out = fade + x·(white_point − fade) + warm·x² + cool·(1 − x)²`. The squared terms confine the warm tint to highlights and the cool tint to shadows. A slight blur and zero-mean Gaussian grain finish it.
 3. **Print.** The photo is pasted onto off-white paper with its own faint texture, given a thin edge line, and the caption is rendered on a transparent layer — shrunk until it fits in two lines — then rotated one degree and composited onto the bottom strip.
+4. **Crayon.** Before compositing, the caption's alpha mask is thickened (`MaxFilter`), its edges roughened (blur + noise + re-threshold), and multiplied by sideways-stretched noise that leaves gaps like wax skipping over paper. It works on any font, so no special crayon font is needed.
 
 ## Tests
 
@@ -134,14 +138,14 @@ Each photo goes through three steps in [`make_polaroid()`](polaroid.py):
 python test_polaroid.py
 ```
 
-Checks frame sizes for all three formats, that the photo keeps its colour, that the border stays paper-coloured, that the caption is drawn, the tone curve, the small preview size, saving a file, and the captions file parser. The checks are plain `test_*` functions, so `pytest` collects them too if you have it.
+Checks frame sizes for all three formats, that the photo keeps its colour, that the border stays paper-coloured, that the caption is drawn, the tone curve, the small preview size, saving a file, the crayon effect at every text size, the colour presets, and the captions file parser. The checks are plain `test_*` functions, so `pytest` collects them too if you have it.
 
 ## Known limitations
 
 - Photos are centre-cropped, so a subject at the very edge of a wide photo can be cut off.
 - Hand-drawn doodles (stars, sparkles, outlines traced around mountains) aren't generated; add them afterwards in any drawing app.
 - iPhone `.heic` files aren't read — export as JPEG first.
-- One preset at a time; to keep several looks, copy the `PRESET` dictionary.
+- Apart from the colour level, one look at a time; to keep several looks, copy the `PRESET` dictionary.
 
 ## Tech stack
 

@@ -23,6 +23,10 @@ PRESET = {
     "grain": 7,                       # film grain strength; 0 = off
 }
 
+# Named saturation levels for --saturation and the GUI dropdown. "film" is the PRESET default.
+SATURATION_PRESETS = {"black-white": 0.0, "muted": 0.75, "natural": 1.0, "film": 1.08, "vivid": 1.35}
+CRAYON = True  # captions look like wax crayon; False = clean pen lines
+
 # Real Instax film sizes in mm: frame width, frame height, photo width, photo height, top border.
 FORMATS = {
     "wide": (108, 86, 99, 62, 7),
@@ -100,6 +104,20 @@ def wrap(text, font, width):
     return lines
 
 
+def crayon(mask, size):
+    """Turn a crisp text mask into wax crayon on paper: thicker, rough-edged, with gaps where the wax skips."""
+    w, h = mask.size
+    thick = (size // 24) | 1  # odd filter size, grows with the font; 1 (no thickening) for small text
+    if thick >= 3:  # MaxFilter(1) hard-crashes Pillow (divide by zero), so small text skips thickening
+        mask = mask.filter(ImageFilter.MaxFilter(thick))
+    rough = ImageChops.add(mask.filter(ImageFilter.GaussianBlur(thick * 0.35)), Image.effect_noise((w, h), 25), offset=-128)
+    mask = rough.point(lambda v: 255 if v > 128 else 0)
+    # paper tooth: noise stretched sideways reads as streaks of wax
+    tooth = Image.effect_noise((max(1, w // 2), h), 60).resize((w, h), Image.BILINEAR)
+    tooth = tooth.point(lambda v: 0 if v < 60 else 170 if v < 95 else 255)
+    return ImageChops.multiply(mask, tooth)
+
+
 def handwrite(frame, text, box, font_path, align="center", max_lines=2, angle=-1.0, scale=0.3):
     """Write text inside box, shrinking until it fits, tilted slightly like a pen caption.
     scale = starting font size as a fraction of the box height."""
@@ -119,6 +137,8 @@ def handwrite(frame, text, box, font_path, align="center", max_lines=2, angle=-1
     for i, line in enumerate(lines):
         x = (bw - draw.textlength(line, font=font)) / 2 if align == "center" else 0
         draw.text((x, top + i * line_h), line, font=font, fill=INK)
+    if CRAYON:
+        layer.putalpha(crayon(layer.getchannel("A"), size))
     layer = layer.rotate(angle, resample=Image.BICUBIC)
     frame.paste(layer, (x0, y0), layer)
 
@@ -139,10 +159,10 @@ def make_polaroid(photo, caption="", date="", font_path=None, preset=PRESET, fmt
     return frame
 
 
-def render_file(path, out_dir, caption="", date="", font_path=None):
+def render_file(path, out_dir, caption="", date="", font_path=None, preset=PRESET):
     """Make the print for one photo file and save it as <name>_polaroid.jpg in out_dir."""
     with Image.open(path) as im:
-        result = make_polaroid(im, caption, date, font_path)
+        result = make_polaroid(im, caption, date, font_path, preset)
     dest = Path(out_dir) / f"{Path(path).stem}_polaroid.jpg"
     result.save(dest, quality=92)
     return dest
@@ -167,7 +187,9 @@ def main(argv=None):
     ap.add_argument("-d", "--date", default="", help="small text on the top border, e.g. \"august '26\"")
     ap.add_argument("--captions", type=Path, help="captions file (default: captions.txt beside the photos)")
     ap.add_argument("--font", help="path to a .ttf or .otf handwriting font")
+    ap.add_argument("-s", "--saturation", choices=SATURATION_PRESETS, default="film", help="colour level (default: film)")
     args = ap.parse_args(argv)
+    preset = dict(PRESET, saturation=SATURATION_PRESETS[args.saturation])
 
     photos = []
     for p in args.inputs:
@@ -188,7 +210,7 @@ def main(argv=None):
     for f in photos:
         caption = read_captions(args.captions or f.parent / "captions.txt").get(f.name.lower(), args.caption)
         try:
-            print(f"{f.name} -> {render_file(f, args.out, caption, args.date, font)}")
+            print(f"{f.name} -> {render_file(f, args.out, caption, args.date, font, preset)}")
         except OSError as e:  # unreadable or unsupported file: skip it, keep the batch going
             print(f"Skipped {f.name}: {e}", file=sys.stderr)
             failed += 1

@@ -17,15 +17,19 @@ Modelled on an Instagram "polaroid dump" carousel the user shared: Instax-wide p
 - **One preset** as a dict (`PRESET`) at the top of the file. Multiple named presets / JSON preset files were skipped until a second look is actually needed.
 - **Format by aspect ratio**: >1.2 wide, <0.85 mini, else square; photo is centre-cropped (`ImageOps.fit`). Fixed output scale `PX_PER_MM = 20`.
 - **Fonts aren't bundled** (licensing + no downloads without asking). Lookup order: `--font` → `fonts/*.ttf|otf` → OS fonts (Ink Free on Windows) → Pillow default.
-- **GUI is tkinter** (stdlib, no new dependency). Caption and date are stored per photo; "Use this date for all photos" copies the date. The preview renders with `make_polaroid(..., px_per_mm=6 × display scaling)` and a 1000px thumbnail, debounced 250 ms, because a full-size render takes ~0.5 s. The process is DPI-aware on Windows so text is crisp; the window sizes itself to its contents (a fixed geometry got cut off at 150% scaling).
+- **GUI is tkinter** (stdlib, no new dependency). Caption and date are stored per photo; "Use this date for all photos" copies the date; the Colour dropdown applies to the whole batch. Remove photo = button or Delete key on the list.
+- **Preview fits the window**: the preview label is `place`d (not packed) in an area frame so its size never pushes the window; on the area's `<Configure>` it re-renders with `px_per_mm = min(area/format mm)`, capped at 12, from a 1400px thumbnail, debounced 250 ms (a full-size render takes ~1 s). Window opens at 80% of the screen; `minsize` = the side panel's requested size so controls are never cut off. Process is DPI-aware on Windows for crisp text.
+- **Crayon lettering is an effect, not a font** (`crayon()` in polaroid.py): thicken mask, roughen edges, multiply by stretched noise. Chosen so it works with any font and needs no download. User asked for "crayon type writing"; a real crayon font could still be dropped into `fonts/` if they want one. `CRAYON = False` turns it off.
+- **Pillow gotcha**: `ImageFilter.MaxFilter(1)` hard-crashes the interpreter (Windows "int divide by zero", exit 127, no traceback). `crayon()` skips the filter below size 3; a test covers small sizes.
+- **Saturation presets** live in `SATURATION_PRESETS` (black-white 0, muted .75, natural 1, film 1.08, vivid 1.35); CLI `-s/--saturation`, GUI dropdown. Black-white still gets the warm/cool split tone, so it reads slightly toned, not pure grey.
 - **Doodles not generated.** User picked "build it" over "include doodle stickers". Hand-traced shading can't be faked convincingly.
 
 ## Files
 
 | File | Role |
 |---|---|
-| `polaroid.py` | The engine: `film_look`, `make_polaroid`, `handwrite`, `render_file` (shared by CLI and GUI), `read_captions`, CLI `main` |
-| `gui.py` | tkinter window: photo list, caption/date fields, live preview, Save all. Only imports from `polaroid.py` |
+| `polaroid.py` | The engine: `film_look`, `make_polaroid`, `crayon`, `handwrite`, `render_file` (shared by CLI and GUI), `read_captions`, CLI `main` |
+| `gui.py` | tkinter window: photo list with add/remove, caption/date fields, colour dropdown, fit-to-window live preview, Save all. Only imports from `polaroid.py` |
 | `test_polaroid.py` | Plain-assert self-check; `python test_polaroid.py` must print `all checks passed` |
 | `docs/example.jpg` | README before/after. Made from a synthetic Pillow-drawn lake scene, not a real photo |
 | `docs/gui.jpg` | README screenshot of the window |
@@ -45,7 +49,7 @@ Then actually look at an output image — the tests check layout, not taste. For
 1. **Doodle stickers**: a few transparent PNGs (stars, sun, sparkles, arrows) placed in low-detail corners, usually the sky.
 2. **Several named presets** + `--preset NAME` flag.
 3. **HEIC support** for iPhone photos: optional `pillow-heif` with `register_heif_opener()`.
-4. GUI extras: drag-and-drop photos, sliders for the `PRESET` values, reordering the list.
+4. GUI extras: drag-and-drop photos, sliders for the other `PRESET` values, reordering the list, per-photo colour level.
 5. Replace `docs/example.jpg` with a real photo if the user provides one they're happy to publish.
 
 ## State at handoff (2026-12-06)

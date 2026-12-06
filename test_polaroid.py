@@ -39,6 +39,19 @@ def test_preview_scale_and_render_file():
         assert dest.name == "shot_polaroid.jpg" and Image.open(dest).size == (54 * p.PX_PER_MM, 86 * p.PX_PER_MM)
 
 
+def test_crayon_and_saturation_presets():
+    for size in (10, 30, 100):  # small sizes once crashed Pillow; every size must still leave ink
+        mask = Image.new("L", (200, 80))
+        mask.paste(255, (20, 20, 180, 60))
+        out = p.crayon(mask, size)
+        assert out.size == mask.size and 0 < out.getextrema()[1], size
+    flat = dict(p.PRESET, grain=0, softness=0)
+    red = Image.new("RGB", (8, 8), (200, 40, 40))
+    spread = {k: (lambda c: max(c) - min(c))(p.film_look(red, dict(flat, saturation=v)).getpixel((0, 0)))
+              for k, v in p.SATURATION_PRESETS.items()}
+    assert spread["black-white"] < 30 < spread["muted"] < spread["natural"] < spread["vivid"], spread
+
+
 def test_read_captions():
     with tempfile.TemporaryDirectory() as d:
         f = Path(d) / "captions.txt"
@@ -51,5 +64,6 @@ if __name__ == "__main__":
     test_frame_sizes_and_layout()
     test_film_look_fades_blacks_and_caps_whites()
     test_preview_scale_and_render_file()
+    test_crayon_and_saturation_presets()
     test_read_captions()
     print("all checks passed")
