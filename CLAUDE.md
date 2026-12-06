@@ -67,4 +67,4 @@ See README "Building the .exe". The output is `dist/InstantFilmMaker.exe` (~40 M
 
 - Built and tested on Windows 11, Python 3.12, Pillow 12.3, pillow-heif 1.9, tkinterdnd2 0.7, PyInstaller 6.22.
 - Public on GitHub: https://github.com/NathanLaborada/instant-film-maker (branch `main`).
-- The .exe built and launched fine (opened a .heic photo and used the bundled font). Check the Releases page for whether it has been published.
+- Released v1.0.0 with InstantFilmMaker.exe attached: https://github.com/NathanLaborada/instant-film-maker/releases/tag/v1.0.0
