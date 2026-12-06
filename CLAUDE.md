@@ -48,4 +48,4 @@ Then actually look at an output image — the tests check layout, not taste.
 ## State at handoff (2026-12-06)
 
 - Built and tested on Windows, Python 3.12, Pillow 12.3.
-- Not yet a git repo and not on GitHub. The README's clone URL assumes `github.com/NathanLaborada/instant-film-maker` — update it if the repo gets a different name.
+- Public on GitHub: https://github.com/NathanLaborada/instant-film-maker (branch `main`, description and topics set).
