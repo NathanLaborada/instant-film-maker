@@ -35,7 +35,7 @@ def test_preview_scale_and_render_file():
     with tempfile.TemporaryDirectory() as d:
         src = Path(d) / "shot.png"
         Image.new("RGB", (900, 1200), (90, 140, 200)).save(src)
-        dest = p.render_file(src, d, "cap", "aug")
+        dest = p.render_file(src, d, caption="cap", date="aug")
         assert dest.name == "shot_polaroid.jpg" and Image.open(dest).size == (54 * p.PX_PER_MM, 86 * p.PX_PER_MM)
 
 
@@ -52,6 +52,34 @@ def test_crayon_and_saturation_presets():
     assert spread["black-white"] < 30 < spread["muted"] < spread["natural"] < spread["vivid"], spread
 
 
+def test_crop_focus_doodles_slides_heic():
+    tall = Image.new("RGB", (1000, 2000), (20, 20, 220))
+    tall.paste((220, 20, 20), (0, 0, 1000, 1000))  # top half red, bottom half blue
+    box = p.photo_box("square", 4)
+    centre = ((box[0] + box[2]) // 2, (box[1] + box[3]) // 2)
+    top = p.make_polaroid(tall, fmt="square", px_per_mm=4, focus=(0.5, 0.0)).getpixel(centre)
+    bottom = p.make_polaroid(tall, fmt="square", px_per_mm=4, focus=(0.5, 1.0)).getpixel(centre)
+    assert top[0] > top[2] and bottom[2] > bottom[0], (top, bottom)  # focus picks which end survives
+
+    black = Image.new("RGB", (400, 300))
+    for kind in p.STICKERS:  # every doodle draws white ink near where it was put
+        drawn = p.draw_stickers(black, [(kind, 0.5, 0.5, 0.3)]).crop((100, 50, 300, 250))
+        assert drawn.convert("L").getextrema()[1] > 200, kind
+    auto = p.auto_stickers(Image.new("RGB", (600, 400), (90, 150, 220)), seed="x")
+    assert len(auto) == 3 and all(0 < x < 1 and 0 < y < 1 and k in p.STICKERS for k, x, y, _ in auto), auto
+
+    slide, (cx, cy) = p.post_layout(p.make_polaroid(Image.new("RGB", (1600, 1000), (200, 30, 30)), px_per_mm=6))
+    assert slide.size == p.POST_SIZE
+    r, g, b = slide.getpixel((cx, cy))
+    assert r > 150 and g < 90, (r, g, b)  # the print's photo sits at the reported centre
+
+    if ".heic" in p.EXTS:  # only when pillow-heif is installed
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "phone.heic"
+            Image.new("RGB", (800, 600), (40, 160, 90)).save(src)
+            assert Image.open(p.render_file(src, d, instagram=True)).size == p.POST_SIZE
+
+
 def test_read_captions():
     with tempfile.TemporaryDirectory() as d:
         f = Path(d) / "captions.txt"
@@ -65,5 +93,6 @@ if __name__ == "__main__":
     test_film_look_fades_blacks_and_caps_whites()
     test_preview_scale_and_render_file()
     test_crayon_and_saturation_presets()
+    test_crop_focus_doodles_slides_heic()
     test_read_captions()
     print("all checks passed")

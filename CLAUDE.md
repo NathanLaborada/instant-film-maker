@@ -4,55 +4,67 @@ Read this first in any new session. User-facing docs are in README.md; this file
 
 ## What it is
 
-A Python CLI (`polaroid.py`) plus a tkinter window (`gui.py`) that turn photos into scanned instant-film prints: film colour preset + white Instax-style frame + handwritten caption (and optional date on the top border). Only dependency: Pillow >= 10.1.
+A Python engine + CLI (`polaroid.py`) and a tkinter window (`gui.py`) that turn photos into scanned instant-film prints: film colour preset, white Instax-style frame, crayon-style handwritten caption and date, optional white-pen doodles, optional Instagram 4:5 slide layout. Also shipped as a Windows `.exe` built with PyInstaller.
 
 ## Target look (the brief)
 
-Modelled on an Instagram "polaroid dump" carousel the user shared: Instax-wide prints, scanned on off-white paper; faded film colours (lifted blacks, warm highlights, slightly teal shadows, deep blue skies, grain, soft focus); dark-ink handwritten captions on the bottom strip (often caps, ending in ":)"); a small date like "august '26" on the top border. The originals also had hand-drawn white-pen doodles (stars, sun, sparkles, line shading traced over mountains) — those were deliberately NOT automated (see below).
+Modelled on an Instagram "polaroid dump" carousel the user shared: Instax-wide prints scanned on off-white paper; faded film colours (lifted blacks, warm highlights, slightly teal shadows, deep blue skies, grain, soft focus); dark handwritten captions on the bottom strip; a small date like "august '26" on the top border; white-pen doodles (stars, sun, sparkles, arrows) drawn over the photos.
 
 ## Decisions already made (don't re-litigate without the user)
 
-- **No background removal.** The "background" the user wanted turned out to be the film frame, not a replaced backdrop, so `rembg`/AI cut-outs were dropped.
-- **Pillow only.** Tone curve via `Image.point` LUT, grain via `Image.effect_noise` + `ImageChops.add(offset=-128)`. No numpy, no OpenCV.
-- **One preset** as a dict (`PRESET`) at the top of the file. Multiple named presets / JSON preset files were skipped until a second look is actually needed.
-- **Format by aspect ratio**: >1.2 wide, <0.85 mini, else square; photo is centre-cropped (`ImageOps.fit`). Fixed output scale `PX_PER_MM = 20`.
-- **Fonts aren't bundled** (licensing + no downloads without asking). Lookup order: `--font` → `fonts/*.ttf|otf` → OS fonts (Ink Free on Windows) → Pillow default.
-- **GUI is tkinter** (stdlib, no new dependency). Caption and date are stored per photo; "Use this date for all photos" copies the date; the Colour dropdown applies to the whole batch. Remove photo = button or Delete key on the list.
-- **Preview fits the window**: the preview label is `place`d (not packed) in an area frame so its size never pushes the window; on the area's `<Configure>` it re-renders with `px_per_mm = min(area/format mm)`, capped at 12, from a 1400px thumbnail, debounced 250 ms (a full-size render takes ~1 s). Window opens at 80% of the screen; `minsize` = the side panel's requested size so controls are never cut off. Process is DPI-aware on Windows for crisp text.
-- **Crayon lettering is an effect, not a font** (`crayon()` in polaroid.py): thicken mask, roughen edges, multiply by stretched noise. Chosen so it works with any font and needs no download. User asked for "crayon type writing"; a real crayon font could still be dropped into `fonts/` if they want one. `CRAYON = False` turns it off.
-- **Pillow gotcha**: `ImageFilter.MaxFilter(1)` hard-crashes the interpreter (Windows "int divide by zero", exit 127, no traceback). `crayon()` skips the filter below size 3; a test covers small sizes.
-- **Saturation presets** live in `SATURATION_PRESETS` (black-white 0, muted .75, natural 1, film 1.08, vivid 1.35); CLI `-s/--saturation`, GUI dropdown. Black-white still gets the warm/cool split tone, so it reads slightly toned, not pure grey.
-- **Doodles not generated.** User picked "build it" over "include doodle stickers". Hand-traced shading can't be faked convincingly.
+- **No background removal.** The "background" the user wanted was the film frame.
+- **Pillow does the imaging.** Tone curve via `Image.point` LUT, grain via `Image.effect_noise` + `ImageChops.add(offset=-128)`. No numpy/OpenCV.
+- **Optional deps stay optional.** `pillow-heif` (HEIC) and `tkinterdnd2` (drag-and-drop) are try-imported; the app works without them. The user approved installing both, plus PyInstaller and the Schoolbell font, on 2026-12-06.
+- **Font**: Schoolbell (Font Diner, Apache 2.0) is bundled in `fonts/` with its licence, so `find_font()` picks it first everywhere. Lookup order: `--font` → `fonts/*.ttf|otf` → OS fonts (Ink Free…) → Pillow default.
+- **Crayon is an effect, not a font** (`crayon()`): thicken mask, roughen edges, multiply by stretched noise. `CRAYON = False` turns it off.
+- **Format by aspect ratio**: >1.2 wide, <0.85 mini, else square. Crop = `ImageOps.fit(centering=focus)`; the GUI sets focus by dragging, the CLI always centres.
+- **Doodles** are computed pen strokes (`sticker_strokes`), not image assets. Stored per photo as `(kind, x, y, size)` with x, y in 0–1 across the photo and size = radius / photo height. `auto_stickers` picks calm cells of an 8×6 edge-detail grid, biased to the top, kept apart and inside the photo. The GUI's **Auto** button replaces existing doodles.
+- **Instagram slides** (`post_layout`): 1080×1350, print scaled by `post_scale()` (84% margin), tilted ±`TILT`° seeded by the photo filename (repeatable), blurred drop shadow. The tilt only exists on slides; plain prints stay straight "scans".
+- **Saturation**: `SATURATION_PRESETS` (black-white 0, muted .75, natural 1, film 1.08, vivid 1.35). Per photo in the GUI, global `-s` in the CLI. Black-white keeps the split tone, so it reads slightly toned.
+- **GUI**: per-photo settings dict `{caption, date, colour, focus, stickers}`; "Use for all" buttons copy date / colour. Save numbers files `01_…` in list order for carousel upload. Photos passed on argv (dropped on the .exe icon) are added at start.
+- **Preview fits the window**: the preview `tk.Label` is `place`d in an area frame, re-rendered on `<Configure>` at `px_per_mm = min(area / format mm)` capped at 12 (slides render at 8, then scale to fit), from a 1400px thumbnail, debounced. `self.view` records how screen pixels map back to the photo (`to_photo()`); it ignores the ≤3° slide tilt. The process is DPI-aware; `minsize` = side panel's requested size.
+
+## Gotchas
+
+- `ImageFilter.MaxFilter(1)` hard-crashes the interpreter (Windows "int divide by zero", exit code 127, no traceback). `crayon()` only thickens when the filter size is ≥ 3; a test covers small sizes.
+- When a Python crash kills the process, buffered `print` output is lost. Use `python -u -X faulthandler` to see where it died.
+- In onefile PyInstaller builds, `polaroid.HERE` resolves inside `sys._MEIPASS`, which is why `--add-data "<abs path>/fonts;fonts"` makes `find_font()` work unchanged. With `--specpath build`, relative `--add-data` paths would resolve against `build/`, so pass an absolute path.
 
 ## Files
 
 | File | Role |
 |---|---|
-| `polaroid.py` | The engine: `film_look`, `make_polaroid`, `crayon`, `handwrite`, `render_file` (shared by CLI and GUI), `read_captions`, CLI `main` |
-| `gui.py` | tkinter window: photo list with add/remove, caption/date fields, colour dropdown, fit-to-window live preview, Save all. Only imports from `polaroid.py` |
+| `polaroid.py` | Engine: `film_look`, `crayon`, `handwrite`, `sticker_strokes` / `draw_stickers` / `auto_stickers`, `photo_box`, `make_polaroid`, `post_scale` / `post_layout`, `render_file` (shared by CLI and GUI), `read_captions`, CLI `main` |
+| `gui.py` | tkinter window; only imports from `polaroid.py` |
 | `test_polaroid.py` | Plain-assert self-check; `python test_polaroid.py` must print `all checks passed` |
-| `docs/example.jpg` | README before/after. Made from a synthetic Pillow-drawn lake scene, not a real photo |
-| `docs/gui.jpg` | README screenshot of the window |
-| `README.md`, `LICENSE` (MIT, NathanLaborada), `.gitignore`, `requirements.txt` | Repo hygiene |
+| `fonts/` | Schoolbell-Regular.ttf + its Apache licence |
+| `docs/example.jpg`, `docs/gui.jpg` | README images, made from a synthetic Pillow-drawn lake scene, not a real photo |
+| `README.md`, `LICENSE` (MIT, NathanLaborada), `.gitignore`, `requirements.txt` | Repo hygiene. `build/`, `dist/`, `*.spec` are ignored |
 
 ## Verify after any change
 
 ```bash
 python test_polaroid.py
-python polaroid.py <some photos> -o output --caption "TEST :)" --date "august '26"
+python polaroid.py <some photos> -o output --caption "TEST :)" --date "august '26" --instagram --doodles
+python gui.py <some photos>
 ```
 
-Then actually look at an output image — the tests check layout, not taste. For GUI changes, run `python gui.py`, add photos, type, switch photos and save; there is no committed GUI test (it needs a display).
+Then look at the output: the tests check layout, not taste. There is no committed GUI test (it needs a display); during development, GUI behaviour was checked by a throwaway script that drove `App` directly (calling `add_paths`, `on_press` / `on_drag` / `on_release` with fake events, `save_to`) and grabbed screenshots with `ImageGrab`. For the .exe, launch it with a photo argument and a `captions.txt` beside the photo to see the bundled font render.
+
+## Rebuilding the .exe
+
+See README "Building the .exe". The output is `dist/InstantFilmMaker.exe` (~40 MB). It goes on a GitHub Release, never in git.
 
 ## Possible next steps (only if the user asks)
 
-1. **Doodle stickers**: a few transparent PNGs (stars, sun, sparkles, arrows) placed in low-detail corners, usually the sky.
-2. **Several named presets** + `--preset NAME` flag.
-3. **HEIC support** for iPhone photos: optional `pillow-heif` with `register_heif_opener()`.
-4. GUI extras: drag-and-drop photos, sliders for the other `PRESET` values, reordering the list, per-photo colour level.
-5. Replace `docs/example.jpg` with a real photo if the user provides one they're happy to publish.
+1. Doodle size control and drag-to-move / right-click-to-delete for single doodles (currently: place, auto, or clear all).
+2. Free-hand pen tool for tracing outlines like the reference post.
+3. Undo, and saving/loading a session (per-photo settings to JSON).
+4. Code-signing the .exe to avoid the SmartScreen warning (needs a certificate, which costs money).
+5. Replace the README images with a real photo the user is happy to publish.
 
 ## State at handoff (2026-12-06)
 
-- Built and tested on Windows, Python 3.12, Pillow 12.3.
-- Public on GitHub: https://github.com/NathanLaborada/instant-film-maker (branch `main`, description and topics set).
+- Built and tested on Windows 11, Python 3.12, Pillow 12.3, pillow-heif 1.9, tkinterdnd2 0.7, PyInstaller 6.22.
+- Public on GitHub: https://github.com/NathanLaborada/instant-film-maker (branch `main`).
+- The .exe built and launched fine (opened a .heic photo and used the bundled font). Check the Releases page for whether it has been published.

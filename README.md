@@ -1,26 +1,33 @@
 # Instant Film Maker
 
-Turn a folder of ordinary photos into scanned-looking instant-film prints — white frame, faded film colours, grain, and a handwritten caption — with one command.
+Turn ordinary photos into scanned-looking instant-film prints: white frame, faded film colours, grain, a crayon-style handwritten caption and white-pen doodles. Save them as ready-to-post Instagram carousel slides.
 
-![Before and after: a plain photo turned into an instant-film print with a handwritten caption](docs/example.jpg)
+![Before and after: a plain photo turned into a tilted instant-film print on an Instagram slide, with doodles and a crayon caption](docs/example.jpg)
 
 ## Why
 
-"Polaroid dump" posts look great, but making them by hand means editing every photo, placing it in a frame, and writing a caption, one at a time. This script applies the same look to a whole batch so every print matches, and you keep the creative part (choosing photos, writing captions, adding doodles if you want).
+"Polaroid dump" posts look great, but making them by hand means editing every photo, placing it in a frame, writing a caption and doodling on it, one at a time. This tool gives a whole batch the same look so the carousel matches, and leaves you the fun part: choosing photos, writing captions and placing doodles.
 
 ## Features
 
-- Instant-film colour preset: lifted blacks, softer contrast, warm highlights, cool shadows, slight blur and grain
-- Real Instax proportions, picked automatically: **wide** for landscape photos, **mini** for portrait, **square** for square-ish
-- Handwritten caption in a wax-crayon style on the bottom strip, auto-sized and wrapped to fit, tilted slightly
-- Optional small date line on the top border (`august '26`)
-- Colour presets: black-white, muted, natural, film, vivid
-- Per-photo captions from a simple `captions.txt` file
-- A simple window with a live preview that fits itself to the window: add or remove photos, type a caption and date for each, and see the print update
-- Fixes phone photo rotation (EXIF) and skips unreadable files without stopping the batch
-- One dependency: [Pillow](https://python-pillow.org/)
+- **Instant-film look**: lifted blacks, softer contrast, warm highlights, cool shadows, slight blur and grain
+- **Real Instax proportions**, picked automatically: wide for landscape photos, mini for portrait, square for square-ish
+- **Crayon-style captions** and a small date on the top border, auto-sized to fit (Schoolbell font included)
+- **Doodles**: white-pen stars, sparkles, suns, hearts and arrows. Click to place them, or let the tool put them in plain areas such as sky
+- **Colour presets**: black-white, muted, natural, film, vivid, set per photo
+- **Crop control**: drag the photo to choose which part stays in the frame
+- **Instagram slides**: each print laid on a 1080 × 1350 (4:5) slide, slightly tilted with a soft shadow, numbered in carousel order
+- **A window with a live preview** that fits itself to the screen; add photos by button, drag-and-drop, or dropping them on the app icon; reorder or remove them
+- **iPhone `.heic` photos**, EXIF rotation fixes, and unreadable files are skipped without stopping the batch
+- **A command-line version** for batches, plus a stand-alone Windows `.exe`
 
 ## Quick start
+
+### Windows app (no Python needed)
+
+Download `InstantFilmMaker.exe` from the [Releases page](https://github.com/NathanLaborada/instant-film-maker/releases) and double-click it. Windows SmartScreen may warn that the app is unrecognised because it isn't code-signed; click **More info → Run anyway**.
+
+### From source
 
 Requires **Python 3.9+**.
 
@@ -28,54 +35,49 @@ Requires **Python 3.9+**.
 git clone https://github.com/NathanLaborada/instant-film-maker.git
 cd instant-film-maker
 pip install -r requirements.txt
-```
-
-### Using the window
-
-```bash
 python gui.py
-```
-
-![The Instant Film Maker window: photo list, caption and date boxes on the left, live preview on the right](docs/gui.jpg)
-
-1. Click **Add photos…** and pick one or more photos. Added the wrong one? Select it and click **Remove photo** (or press Delete).
-2. Click a photo in the list, then type its **caption** (press Enter for a second line) and **date**. The preview updates as you type.
-3. **Use this date for all photos** copies the date to every photo in the list.
-4. Pick a **Colour** level for the batch: `black-white`, `muted`, `natural`, `film` (default) or `vivid`.
-5. Click **Save all…**, choose a folder, and every photo is saved there as a full-size `<name>_polaroid.jpg`.
-
-The preview resizes to fit the window, however big the original photo is; drag the window larger for a bigger preview. It's drawn at a lower resolution than the saved print so it keeps up with typing. If the photos' folder has a `captions.txt` (see below), its captions are filled in automatically.
-
-### Using the command line
-
-Put your photos in a folder (say `photos/`), then:
-
-```bash
-python polaroid.py photos -o output --caption "ALASKA POLAROID DUMP :)" --date "august '26"
-```
-
-```text
-IMG_0412.jpg -> output\IMG_0412_polaroid.jpg
-IMG_0415.jpg -> output\IMG_0415_polaroid.jpg
 ```
 
 On Windows, use `py` instead of `python` if `python` isn't on your PATH. On Linux, the window needs Tk: `sudo apt install python3-tk` (Debian/Ubuntu).
 
-## Usage
+## Using the window
+
+![The Instant Film Maker window: photo list and settings on the left, a tilted Instagram slide preview on the right](docs/gui.jpg)
+
+1. **Add photos**: click **Add photos…**, drag photos or whole folders from File Explorer onto the window, or drop them on the `.exe` icon. **Remove photo** (or the Delete key) takes one out; **▲ Move up / ▼ Move down** sets the carousel order.
+2. **Caption and date**: select a photo and type. Enter starts a second caption line. **Use for all** copies the date to every photo.
+3. **Colour**: pick a level for this photo; **Use for all** copies it to every photo.
+4. **Crop**: drag the photo in the preview to choose which part stays inside the frame.
+5. **Doodles**: pick a doodle, then click the photo to place it. **Auto** replaces the doodles with three placed in plain areas; **Clear** removes them.
+6. **Instagram slides**: tick it to see and save each print on a 4:5 slide. Every photo gets its own tilt, and the tilt stays the same each time you save.
+7. **Save all…**: choose a folder. Files are numbered in list order (`01_IMG_0412_polaroid.jpg`, `02_…`) so they upload in the right order.
+
+The preview resizes to fit the window, however big the photo is. It's drawn at a lower resolution than the saved files so it keeps up with typing. If the photos' folder has a `captions.txt` (see below), its captions are filled in automatically.
+
+## Command line
+
+```bash
+python polaroid.py photos -o output --caption "ALASKA POLAROID DUMP :)" --date "august '26" --instagram --doodles
+```
 
 ```text
-python polaroid.py INPUTS... [-o OUT] [-c CAPTION] [-d DATE] [-s SATURATION] [--captions FILE] [--font FONT]
+IMG_0412.jpg -> output\IMG_0412_polaroid.jpg
+IMG_0415.heic -> output\IMG_0415_polaroid.jpg
 ```
 
 | Option | What it does | Default |
 |---|---|---|
-| `INPUTS` | One or more photos or folders of photos (`.jpg .jpeg .png .webp .tif .tiff .bmp`) | required |
-| `-o`, `--out` | Folder for the finished prints, saved as `<name>_polaroid.jpg` | `output` |
+| `INPUTS` | One or more photos or folders of photos (`.jpg .jpeg .png .webp .tif .tiff .bmp`, plus `.heic .heif` with pillow-heif) | required |
+| `-o`, `--out` | Folder for the finished files, saved as `<name>_polaroid.jpg` | `output` |
 | `-c`, `--caption` | Caption for every photo that has none in `captions.txt` | none |
 | `-d`, `--date` | Small text on the top border | none |
 | `-s`, `--saturation` | Colour level: `black-white`, `muted`, `natural`, `film`, `vivid` | `film` |
+| `--instagram` | Save as 1080 × 1350 slides with the print slightly tilted | off |
+| `--doodles` | Add three doodles in plain areas such as sky | off |
 | `--captions` | Path to a captions file | `captions.txt` next to the photos |
 | `--font` | A `.ttf` / `.otf` handwriting font | see [Fonts](#fonts) |
+
+The command line always centre-crops; use the window to move the crop or place doodles by hand.
 
 ### Different caption per photo
 
@@ -87,21 +89,15 @@ IMG_0412.jpg = biiig thank you to Max for taking these :)
 IMG_0415.jpg = RECOVERED PLASTIC\nTRICK SHOTS :)
 ```
 
-`\n` forces a line break. Filenames are matched case-insensitively. Photos not listed fall back to `--caption`.
+`\n` forces a line break. Filenames are matched case-insensitively. Photos not listed fall back to `--caption`. The window reads this file too.
 
-### Single photos
+## Tuning the look
 
-```bash
-python polaroid.py beach.jpg sunset.png -o prints
-```
-
-## Tuning the preset
-
-The whole look lives in the `PRESET` dictionary at the top of [`polaroid.py`](polaroid.py):
+The film look lives in the `PRESET` dictionary at the top of [`polaroid.py`](polaroid.py):
 
 | Key | Effect | Try |
 |---|---|---|
-| `saturation` | Colour intensity (1 = unchanged). Overridden by `--saturation` / the Colour dropdown, whose levels live in `SATURATION_PRESETS` | `0.85` muted, `1.2` punchy |
+| `saturation` | Colour intensity (1 = unchanged). Overridden by the colour level, whose values live in `SATURATION_PRESETS` | `0.85` muted, `1.2` punchy |
 | `contrast` | Below 1 flattens the image like film | `0.85`–`1.0` |
 | `fade` | Lifts black to grey for the washed-out look | `0` – `0.2` |
 | `white_point` | Caps highlights so whites look like paper | `0.93` – `1.0` |
@@ -110,27 +106,40 @@ The whole look lives in the `PRESET` dictionary at the top of [`polaroid.py`](po
 | `softness` | Blur, scaled to image width | `0` for sharp |
 | `grain` | Film grain strength | `0` off, `12` heavy |
 
-Set `CRAYON = False` for clean pen lettering instead of crayon. Frame colour (`PAPER`), caption ink colour (`INK`) and output resolution (`PX_PER_MM`, default 20 → 2160 × 1720 for wide prints) are constants just below it.
+Other knobs just below it: `CRAYON = False` for clean pen lettering, `TILT` for how far slides turn the print, `DOODLE` for the doodle colour, `PAPER` / `INK` / `TABLE` colours, and `PX_PER_MM` for print resolution (default 20 → 2160 × 1720 for wide prints).
 
 ## Fonts
 
-Captions use the first handwriting font found, in this order:
+The repo includes [Schoolbell](https://fonts.google.com/specimen/Schoolbell) by Font Diner (Apache License 2.0, see [`fonts/LICENSE.txt`](fonts/LICENSE.txt)), so captions look the same on every computer. Captions use the first font found:
 
 1. The file passed with `--font`
-2. The first `.ttf` / `.otf` in a `fonts/` folder next to `polaroid.py`
-3. A handwriting font your OS already has: **Ink Free** (Windows), **Noteworthy** / **Marker Felt** (macOS), Comic Sans
-4. Pillow's built-in font (works, but doesn't look handwritten)
+2. The first `.ttf` / `.otf` in the `fonts/` folder (Schoolbell, unless you swap it)
+3. A handwriting font your OS already has: Ink Free (Windows), Noteworthy / Marker Felt (macOS), Comic Sans
+4. Pillow's built-in font
 
-On Linux, or for a different style, download a free handwriting font such as [Caveat](https://fonts.google.com/specimen/Caveat), [Gochi Hand](https://fonts.google.com/specimen/Gochi+Hand) or [Permanent Marker](https://fonts.google.com/specimen/Permanent+Marker) and drop the `.ttf` into `fonts/`.
+The crayon texture is an effect applied on top, so it works with any font.
 
 ## How it works
 
-Each photo goes through three steps in [`make_polaroid()`](polaroid.py):
+Each photo goes through these steps in [`make_polaroid()`](polaroid.py):
 
-1. **Crop to film size.** The photo's aspect ratio picks an Instax format, and the photo is centre-cropped to that film's picture area (e.g. 99 × 62 mm for wide).
-2. **Film look.** Saturation and contrast are adjusted with `ImageEnhance`, then a per-channel tone curve (one 256-entry lookup table per colour) does the fade and the split toning in a single pass: `out = fade + x·(white_point − fade) + warm·x² + cool·(1 − x)²`. The squared terms confine the warm tint to highlights and the cool tint to shadows. A slight blur and zero-mean Gaussian grain finish it.
-3. **Print.** The photo is pasted onto off-white paper with its own faint texture, given a thin edge line, and the caption is rendered on a transparent layer — shrunk until it fits in two lines — then rotated one degree and composited onto the bottom strip.
-4. **Crayon.** Before compositing, the caption's alpha mask is thickened (`MaxFilter`), its edges roughened (blur + noise + re-threshold), and multiplied by sideways-stretched noise that leaves gaps like wax skipping over paper. It works on any font, so no special crayon font is needed.
+1. **Crop to film size.** The photo's shape picks an Instax format, and `ImageOps.fit` crops it to that film's picture area (99 × 62 mm for wide). Its `centering` is the crop focus you set by dragging.
+2. **Film look.** Saturation and contrast are adjusted, then a per-channel tone curve (one 256-entry lookup table per colour) does the fade and split toning in a single pass: `out = fade + x·(white_point − fade) + warm·x² + cool·(1 − x)²`. The squared terms keep the warm tint in the highlights and the cool tint in the shadows. A slight blur and zero-mean grain finish it.
+3. **Doodles.** Each doodle is a few pen strokes computed from simple geometry (a 10-point star, the parametric heart curve, rays for the sun and sparkle) and drawn in white. Auto-placement shrinks an edge-detected copy of the photo to an 8 × 6 grid, picks the calmest cells, favours the top where the sky usually is, and keeps doodles apart.
+4. **Print.** The photo goes onto off-white paper with its own faint texture and a thin edge line. Captions are rendered on a transparent layer, shrunk until they fit in two lines, then turned one degree.
+5. **Crayon.** The text's alpha mask is thickened (`MaxFilter`), its edges roughened (blur + noise + re-threshold), then multiplied by sideways-stretched noise that leaves gaps like wax skipping over paper.
+6. **Slide (optional).** The print is scaled onto a 1080 × 1350 background, turned up to ±3° (seeded by the filename, so it's repeatable) and given a blurred drop shadow.
+
+The window ([`gui.py`](gui.py)) is a thin tkinter layer over the same functions. Its preview re-renders at a smaller scale that fits the window, and maps clicks and drags back onto the photo to place doodles and move the crop.
+
+## Building the .exe
+
+```bash
+pip install pyinstaller
+python -m PyInstaller --noconfirm --onefile --windowed --name InstantFilmMaker --specpath build --add-data "<full path to repo>/fonts;fonts" --collect-all tkinterdnd2 --collect-all pillow_heif gui.py
+```
+
+The app appears in `dist/` (about 40 MB, since it carries Python, Pillow and the font). Use `;` in `--add-data` on Windows and `:` on macOS/Linux. `build/` and `dist/` are git-ignored; the `.exe` is published on the Releases page.
 
 ## Tests
 
@@ -138,19 +147,18 @@ Each photo goes through three steps in [`make_polaroid()`](polaroid.py):
 python test_polaroid.py
 ```
 
-Checks frame sizes for all three formats, that the photo keeps its colour, that the border stays paper-coloured, that the caption is drawn, the tone curve, the small preview size, saving a file, the crayon effect at every text size, the colour presets, and the captions file parser. The checks are plain `test_*` functions, so `pytest` collects them too if you have it.
+Covers frame sizes for all three formats, the tone curve, colour presets, crayon lettering at every text size, crop focus, every doodle, auto-placement, slide layout, saving, `.heic` (when pillow-heif is installed) and the captions file. The checks are plain `test_*` functions, so `pytest` collects them too.
 
 ## Known limitations
 
-- Photos are centre-cropped, so a subject at the very edge of a wide photo can be cut off.
-- Hand-drawn doodles (stars, sparkles, outlines traced around mountains) aren't generated; add them afterwards in any drawing app.
-- iPhone `.heic` files aren't read — export as JPEG first.
-- Apart from the colour level, one look at a time; to keep several looks, copy the `PRESET` dictionary.
+- Doodles are a fixed set of shapes; free-hand drawing (like tracing around mountains) still needs a drawing app.
+- Doodles are placed at a fixed size, and clicking in the tilted slide view is accurate to within the 3° tilt.
+- The `.exe` is Windows-only and unsigned. On macOS or Linux, run from source.
 
 ## Tech stack
 
-Python 3 · Pillow · tkinter (built into Python) for the window
+Python 3 · Pillow · tkinter · pillow-heif and tkinterdnd2 (optional) · PyInstaller (for the .exe)
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE). The bundled Schoolbell font is Apache 2.0 — see [fonts/LICENSE.txt](fonts/LICENSE.txt).

@@ -4,6 +4,8 @@ Usage:
     python polaroid.py photos/ -o output/ --caption "LAKE DAY :)" --date "august '26"
 """
 import argparse
+import math
+import random
 import sys
 from pathlib import Path
 
@@ -39,6 +41,18 @@ EDGE = (205, 200, 190)
 INK = (38, 42, 66)
 EXTS = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".bmp"}
 SYSTEM_FONTS = ("Inkfree.ttf", "Noteworthy.ttc", "MarkerFelt.ttc", "comic.ttf")
+STICKERS = ("star", "sparkle", "sun", "heart", "arrow")
+DOODLE = (250, 250, 244)  # white-pen doodle colour
+POST_SIZE = (1080, 1350)  # Instagram portrait slide, 4:5
+TABLE = (228, 224, 216)   # slide background behind the print
+TILT = 3.0                # max degrees a print is turned on a slide
+
+try:  # optional: iPhone .heic photos
+    from pillow_heif import register_heif_opener
+    register_heif_opener()
+    EXTS |= {".heic", ".heif"}
+except ImportError:
+    pass
 
 
 def pick_format(width, height):
@@ -143,14 +157,90 @@ def handwrite(frame, text, box, font_path, align="center", max_lines=2, angle=-1
     frame.paste(layer, (x0, y0), layer)
 
 
-def make_polaroid(photo, caption="", date="", font_path=None, preset=PRESET, fmt=None, px_per_mm=PX_PER_MM):
+def sticker_strokes(kind, cx, cy, r):
+    """Pen strokes (lists of points) for one doodle of radius r centred on (cx, cy)."""
+    if kind == "star":
+        return [[(cx + r * (1 if i % 2 == 0 else 0.42) * math.sin(i * math.pi / 5),
+                  cy - r * (1 if i % 2 == 0 else 0.42) * math.cos(i * math.pi / 5)) for i in range(11)]]
+    if kind == "sparkle":  # 8 rays from a gap in the middle, alternating long and short
+        return [[(cx + r * 0.35 * math.cos(a), cy + r * 0.35 * math.sin(a)),
+                 (cx + r * (1 if i % 2 == 0 else 0.6) * math.cos(a), cy + r * (1 if i % 2 == 0 else 0.6) * math.sin(a))]
+                for i, a in enumerate(i * math.pi / 4 for i in range(8))]
+    if kind == "sun":
+        ring = [(cx + 0.5 * r * math.cos(i * math.pi / 12), cy + 0.5 * r * math.sin(i * math.pi / 12)) for i in range(25)]
+        return [ring] + [[(cx + 0.68 * r * math.cos(a), cy + 0.68 * r * math.sin(a)),
+                          (cx + r * math.cos(a), cy + r * math.sin(a))] for a in (i * math.pi / 5 for i in range(10))]
+    if kind == "heart":  # the classic parametric heart curve
+        pts = []
+        for i in range(41):
+            t = i / 40 * 2 * math.pi
+            x = 16 * math.sin(t) ** 3
+            y = 13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t) - math.cos(4 * t)
+            pts.append((cx + x * r / 17, cy - y * r / 17))
+        return [pts]
+    # arrow: a curved stroke with a two-line head
+    curve = [(cx - r + 1.6 * r * u, cy + 0.5 * r - 0.9 * r * math.sin(u * math.pi * 0.8)) for u in (i / 20 for i in range(21))]
+    (xa, ya), (xb, yb) = curve[-2], curve[-1]
+    a = math.atan2(yb - ya, xb - xa)
+    return [curve] + [[(xb + 0.35 * r * math.cos(a + s * 2.6), yb + 0.35 * r * math.sin(a + s * 2.6)), (xb, yb)] for s in (1, -1)]
+
+
+def draw_stickers(img, stickers):
+    """Draw white-pen doodles on a photo. Each sticker is (kind, x, y, size): x and y run 0-1 across the photo,
+    size is the radius as a fraction of the photo height."""
+    if not stickers:
+        return img
+    layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(layer)
+    w, h = img.size
+    for kind, x, y, size in stickers:
+        r = size * h
+        for stroke in sticker_strokes(kind, x * w, y * h, r):
+            draw.line(stroke, fill=DOODLE + (235,), width=max(1, round(r * 0.09)), joint="curve")
+    return Image.alpha_composite(img.convert("RGBA"), layer).convert("RGB")
+
+
+def auto_stickers(photo, n=3, seed=""):
+    """Choose n doodles for the plainest parts of an (already cropped) photo, favouring the top, usually sky."""
+    cols, rows = 8, 6
+    detail = photo.convert("L").filter(ImageFilter.FIND_EDGES).resize((cols, rows), Image.BOX)
+    rnd = random.Random(seed)
+    cells = sorted((detail.getpixel((c, r)) + r * 6 + rnd.random(), c, r) for r in range(rows) for c in range(cols))
+    chosen = []
+    for _, c, r in cells:
+        if all(abs(c - c2) > 1 or abs(r - r2) > 1 for c2, r2 in chosen):  # keep doodles apart
+            chosen.append((c, r))
+        if len(chosen) == n:
+            break
+    out = []
+    for c, r in chosen:
+        size = rnd.uniform(0.07, 0.11)
+        mx, my = size * 1.2 * photo.height / photo.width, size * 1.2  # keep the whole doodle inside the photo
+        out.append((rnd.choice(STICKERS), min(max((c + 0.5) / cols, mx), 1 - mx), min(max((r + 0.5) / rows, my), 1 - my), size))
+    return out
+
+
+def photo_box(fmt, s):
+    """Where the photo sits on a print of this format at s px/mm: (left, top, right, bottom)."""
+    fw, fh, pw, ph, top = FORMATS[fmt]
+    x0 = (fw - pw) * s // 2
+    return x0, top * s, x0 + pw * s, top * s + ph * s
+
+
+def make_polaroid(photo, caption="", date="", font_path=None, preset=PRESET, fmt=None, px_per_mm=PX_PER_MM,
+                  focus=(0.5, 0.5), stickers=()):
+    """Build one print. focus picks which part of the photo survives the crop: (0, 0) keeps the top-left,
+    (0.5, 0.5) the centre. stickers is a list for draw_stickers(), or "auto" to place three doodles."""
     photo = ImageOps.exif_transpose(photo).convert("RGB")  # phones store rotation in EXIF
-    fw, fh, pw, ph, top = FORMATS[fmt or pick_format(*photo.size)]
+    fmt = fmt or pick_format(*photo.size)
+    fw, fh = FORMATS[fmt][:2]
     s = px_per_mm  # lower it for fast previews
+    x0, y0, x1, y1 = photo_box(fmt, s)
+    pic = ImageOps.fit(photo, (x1 - x0, y1 - y0), Image.LANCZOS, centering=focus)
+    if stickers == "auto":
+        stickers = auto_stickers(pic, seed=f"{photo.size}{caption}")
     frame = add_noise(Image.new("RGB", (fw * s, fh * s), PAPER), 3)  # faint paper texture
-    x0, y0 = (fw - pw) * s // 2, top * s
-    x1, y1 = x0 + pw * s, y0 + ph * s
-    frame.paste(film_look(ImageOps.fit(photo, (pw * s, ph * s), Image.LANCZOS), preset), (x0, y0))
+    frame.paste(draw_stickers(film_look(pic, preset), stickers), (x0, y0))
     ImageDraw.Draw(frame).rectangle([x0 - 2, y0 - 2, x1 + 1, y1 + 1], outline=EDGE, width=2)
     if caption:
         handwrite(frame, caption, (x0, y1, x1, fh * s), font_path)
@@ -159,11 +249,38 @@ def make_polaroid(photo, caption="", date="", font_path=None, preset=PRESET, fmt
     return frame
 
 
-def render_file(path, out_dir, caption="", date="", font_path=None, preset=PRESET):
-    """Make the print for one photo file and save it as <name>_polaroid.jpg in out_dir."""
+def post_scale(print_size):
+    """How much a print is resized to sit on an Instagram slide with a margin around it."""
+    return min(POST_SIZE[0] * 0.84 / print_size[0], POST_SIZE[1] * 0.84 / print_size[1])
+
+
+def post_layout(print_img, seed=""):
+    """Lay a print on a 4:5 Instagram slide, turned a little with a soft shadow, like a photo on a table.
+    The same seed always gives the same tilt. Returns the slide and the print's centre (x, y) on it."""
+    rnd = random.Random(seed)
+    k = post_scale(print_img.size)
+    p = print_img.resize((round(print_img.width * k), round(print_img.height * k)), Image.LANCZOS).convert("RGBA")
+    p = p.rotate(rnd.uniform(-TILT, TILT), resample=Image.BICUBIC, expand=True)  # expand keeps the centre
+    cx, cy = POST_SIZE[0] // 2 + rnd.randint(-12, 12), POST_SIZE[1] // 2 + rnd.randint(-12, 12)
+    x, y = cx - p.width // 2, cy - p.height // 2
+    slide = add_noise(Image.new("RGB", POST_SIZE, TABLE), 4)
+    pad = 40  # room for the blur to fade out
+    shadow = Image.new("L", (p.width + 2 * pad, p.height + 2 * pad), 0)
+    shadow.paste(p.getchannel("A").point(lambda v: int(v * 0.45)), (pad, pad))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(16))
+    slide.paste(Image.new("RGB", shadow.size, (60, 50, 40)), (x - pad + 6, y - pad + 14), shadow)
+    slide.paste(p, (x, y), p)
+    return slide, (cx, cy)
+
+
+def render_file(path, out_dir, name=None, instagram=False, **options):
+    """Make the print for one photo file and save it in out_dir as `name` (default <photo>_polaroid.jpg).
+    instagram=True lays it on a 1080 x 1350 slide. Other options go to make_polaroid()."""
     with Image.open(path) as im:
-        result = make_polaroid(im, caption, date, font_path, preset)
-    dest = Path(out_dir) / f"{Path(path).stem}_polaroid.jpg"
+        result = make_polaroid(im, **options)
+    if instagram:
+        result = post_layout(result, seed=Path(path).name)[0]
+    dest = Path(out_dir) / (name or f"{Path(path).stem}_polaroid.jpg")
     result.save(dest, quality=92)
     return dest
 
@@ -188,6 +305,8 @@ def main(argv=None):
     ap.add_argument("--captions", type=Path, help="captions file (default: captions.txt beside the photos)")
     ap.add_argument("--font", help="path to a .ttf or .otf handwriting font")
     ap.add_argument("-s", "--saturation", choices=SATURATION_PRESETS, default="film", help="colour level (default: film)")
+    ap.add_argument("--instagram", action="store_true", help="save as 1080x1350 Instagram slides, print slightly tilted")
+    ap.add_argument("--doodles", action="store_true", help="add three white-pen doodles in plain areas such as sky")
     args = ap.parse_args(argv)
     preset = dict(PRESET, saturation=SATURATION_PRESETS[args.saturation])
 
@@ -210,7 +329,9 @@ def main(argv=None):
     for f in photos:
         caption = read_captions(args.captions or f.parent / "captions.txt").get(f.name.lower(), args.caption)
         try:
-            print(f"{f.name} -> {render_file(f, args.out, caption, args.date, font, preset)}")
+            dest = render_file(f, args.out, instagram=args.instagram, caption=caption, date=args.date, font_path=font,
+                               preset=preset, stickers="auto" if args.doodles else ())
+            print(f"{f.name} -> {dest}")
         except OSError as e:  # unreadable or unsupported file: skip it, keep the batch going
             print(f"Skipped {f.name}: {e}", file=sys.stderr)
             failed += 1

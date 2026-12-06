@@ -5,6 +5,11 @@ __pycache__/
 venv/
 .pytest_cache/
 
+# PyInstaller build output (the .exe goes on a GitHub Release, not in git)
+build/
+dist/
+*.spec
+
 # Your photos and results (keep personal pictures out of the repo)
 photos/
 output/
