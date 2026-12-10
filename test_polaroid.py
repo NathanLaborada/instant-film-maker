@@ -80,6 +80,25 @@ def test_crop_focus_doodles_slides_heic():
             assert Image.open(p.render_file(src, d, instagram=True)).size == p.POST_SIZE
 
 
+def test_texture_and_etch():
+    from PIL import ImageStat
+    grey = Image.new("RGB", (600, 400), (128, 128, 128))
+    assert p.wear(grey, 0) is grey  # texture 0 = untouched
+    worn = p.wear(grey, 1, seed="a")
+    assert worn.size == grey.size and ImageStat.Stat(worn.convert("L")).stddev[0] > 3
+    assert worn.getpixel((1, 1))[0] < 120  # developer edges come out darker
+    smooth, rough = (ImageStat.Stat(p.paper((300, 200), t).convert("L")).stddev[0] for t in (0, 1))
+    assert rough > smooth + 1, (smooth, rough)
+
+    sky = Image.new("RGB", (800, 500), (40, 70, 40))
+    sky.paste((170, 200, 240), (0, 0, 800, 200))  # bright sky over dark land: one skyline at y = 0.4
+    strokes = p.etch_strokes(sky)
+    assert len(strokes) > 10 and all(abs(y - 0.4) < 0.03 for _, y in strokes[0]), strokes[0][:3]
+    assert p.etch_strokes(Image.new("RGB", (800, 500), (90, 90, 90))) == []  # nothing to trace
+    out = p.make_polaroid(sky, fmt="wide", px_per_mm=4, etch=True, preset=dict(p.PRESET, texture=0))
+    assert out.size == (108 * 4, 86 * 4)
+
+
 def test_read_captions():
     with tempfile.TemporaryDirectory() as d:
         f = Path(d) / "captions.txt"
@@ -94,5 +113,6 @@ if __name__ == "__main__":
     test_preview_scale_and_render_file()
     test_crayon_and_saturation_presets()
     test_crop_focus_doodles_slides_heic()
+    test_texture_and_etch()
     test_read_captions()
     print("all checks passed")

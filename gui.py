@@ -82,7 +82,14 @@ class App(BaseTk):
         self.doodle.pack(side="left", fill="x", expand=True)
         ttk.Button(row, text="Auto", command=self.auto_doodles).pack(side="left")
         ttk.Button(row, text="Clear", command=lambda: self.set_value("stickers", [])).pack(side="left")
+        self.etch = tk.BooleanVar(value=False)
+        ttk.Checkbutton(side, text="Etch skylines (white-pen hatching)", variable=self.etch,
+                        command=lambda: self.set_value("etch", self.etch.get())).pack(anchor="w", pady=(6, 0))
         ttk.Label(side, text="Drag the photo to choose what the crop keeps.", foreground="#666").pack(anchor="w", pady=(6, 0))
+
+        ttk.Label(side, text="Texture: scratches, dust, paper (all photos)").pack(anchor="w", pady=(8, 0))
+        self.texture = tk.DoubleVar(value=polaroid.PRESET["texture"])
+        ttk.Scale(side, from_=0, to=1, variable=self.texture, command=lambda v: self.schedule_preview()).pack(fill="x")
 
         self.instagram = tk.BooleanVar(value=False)
         ttk.Checkbutton(side, text="Instagram slides (4:5, tilted print)", variable=self.instagram,
@@ -128,7 +135,7 @@ class App(BaseTk):
                 continue
             caps = polaroid.read_captions(p.parent / "captions.txt")  # prefill if the folder has one
             self.text[p] = {"caption": caps.get(p.name.lower(), ""), "date": "", "colour": "film",
-                            "focus": (0.5, 0.5), "stickers": []}
+                            "focus": (0.5, 0.5), "stickers": [], "etch": False}
             self.photos.append(p)
             self.listbox.insert("end", p.name)
         if self.photos and self.current is None:
@@ -179,6 +186,7 @@ class App(BaseTk):
         self.date.delete(0, "end")
         self.date.insert(0, t["date"])
         self.colour.set(t["colour"])
+        self.etch.set(t["etch"])
         self.render_preview()
 
     # ---- per-photo settings -----------------------------------------------------------------------
@@ -208,7 +216,7 @@ class App(BaseTk):
         self.set_value("stickers", polaroid.auto_stickers(cropped, seed=f"{self.current.name}{len(t['stickers'])}"))
 
     def preset_for(self, t):
-        return dict(polaroid.PRESET, saturation=polaroid.SATURATION_PRESETS[t["colour"]])
+        return dict(polaroid.PRESET, saturation=polaroid.SATURATION_PRESETS[t["colour"]], texture=self.texture.get())
 
     # ---- preview ----------------------------------------------------------------------------------
     def schedule_preview(self, delay=250):
@@ -239,7 +247,7 @@ class App(BaseTk):
         # biggest print size that fits the space the window gives the preview
         ppm = SLIDE_PREVIEW_PX_PER_MM if slide else max(2, min(MAX_PREVIEW_PX_PER_MM, int(min(aw / fw, ah / fh))))
         img = polaroid.make_polaroid(thumb, t["caption"], t["date"], self.font, self.preset_for(t), fmt=fmt,
-                                     px_per_mm=ppm, focus=t["focus"], stickers=t["stickers"])
+                                     px_per_mm=ppm, focus=t["focus"], stickers=t["stickers"], etch=t["etch"], seed=p.name)
         # remember how screen pixels map back to the print, for clicks and drags on the preview
         self.view = {"g": 1.0, "k": 1.0, "c": (img.width / 2, img.height / 2), "size": img.size,
                      "box": polaroid.photo_box(fmt, ppm), "thumb": thumb.size}
@@ -314,7 +322,8 @@ class App(BaseTk):
             try:  # numbered names keep the carousel order when uploading
                 polaroid.render_file(p, out, name=f"{i:02d}_{p.stem}_polaroid.jpg", instagram=self.instagram.get(),
                                      caption=t["caption"], date=t["date"], font_path=self.font,
-                                     preset=self.preset_for(t), focus=t["focus"], stickers=t["stickers"])
+                                     preset=self.preset_for(t), focus=t["focus"], stickers=t["stickers"],
+                                     etch=t["etch"])
                 saved += 1
             except OSError as e:
                 failed.append(f"{p.name}: {e}")

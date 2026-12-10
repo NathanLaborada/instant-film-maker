@@ -19,9 +19,11 @@ Modelled on an Instagram "polaroid dump" carousel the user shared: Instax-wide p
 - **Crayon is an effect, not a font** (`crayon()`): thicken mask, roughen edges, multiply by stretched noise. `CRAYON = False` turns it off.
 - **Format by aspect ratio**: >1.2 wide, <0.85 mini, else square. Crop = `ImageOps.fit(centering=focus)`; the GUI sets focus by dragging, the CLI always centres.
 - **Doodles** are computed pen strokes (`sticker_strokes`), not image assets. Stored per photo as `(kind, x, y, size)` with x, y in 0–1 across the photo and size = radius / photo height. `auto_stickers` picks calm cells of an 8×6 edge-detail grid, biased to the top, kept apart and inside the photo. The GUI's **Auto** button replaces existing doodles.
+- **Texture** (`wear` on the photo, `paper` for the frame): `PRESET["texture"]` 0–1 (default 0.6), `--texture` in the CLI, a global slider in the GUI; 0 gives the old clean output. Clumpy mid-tone grain, uneven darker developer edges, scratches with a dark lip, dust, fibres, pressed-fibre relief on the frame. Marks are seeded by `make_polaroid(seed=)`, which `render_file` and the GUI preview both set to the file name so preview and save match.
+- **Etch** (`etch_strokes` / `draw_etch`) is what the user meant by "etching" (2026-12-10): the white-pen hatching along mountain ridges in the reference post. Per-column strongest bright-to-dark step in the top 80%, runs of ≥ 1/8 width become ridge lines with slanted hatches below. Opt-in: `--etch`, per-photo checkbox. Photos without a clear skyline get no strokes.
 - **Instagram slides** (`post_layout`): 1080×1350, print scaled by `post_scale()` (84% margin), tilted ±`TILT`° seeded by the photo filename (repeatable), blurred drop shadow. The tilt only exists on slides; plain prints stay straight "scans".
 - **Saturation**: `SATURATION_PRESETS` (black-white 0, muted .75, natural 1, film 1.08, vivid 1.35). Per photo in the GUI, global `-s` in the CLI. Black-white keeps the split tone, so it reads slightly toned.
-- **GUI**: per-photo settings dict `{caption, date, colour, focus, stickers}`; "Use for all" buttons copy date / colour. Save numbers files `01_…` in list order for carousel upload. Photos passed on argv (dropped on the .exe icon) are added at start.
+- **GUI**: per-photo settings dict `{caption, date, colour, focus, stickers, etch}`; "Use for all" buttons copy date / colour. Save numbers files `01_…` in list order for carousel upload. Photos passed on argv (dropped on the .exe icon) are added at start.
 - **Preview fits the window**: the preview `tk.Label` is `place`d in an area frame, re-rendered on `<Configure>` at `px_per_mm = min(area / format mm)` capped at 12 (slides render at 8, then scale to fit), from a 1400px thumbnail, debounced. `self.view` records how screen pixels map back to the photo (`to_photo()`); it ignores the ≤3° slide tilt. The process is DPI-aware; `minsize` = side panel's requested size.
 
 ## Gotchas
@@ -34,7 +36,7 @@ Modelled on an Instagram "polaroid dump" carousel the user shared: Instax-wide p
 
 | File | Role |
 |---|---|
-| `polaroid.py` | Engine: `film_look`, `crayon`, `handwrite`, `sticker_strokes` / `draw_stickers` / `auto_stickers`, `photo_box`, `make_polaroid`, `post_scale` / `post_layout`, `render_file` (shared by CLI and GUI), `read_captions`, CLI `main` |
+| `polaroid.py` | Engine: `film_look`, `wear`, `paper`, `etch_strokes` / `draw_etch`, `crayon`, `handwrite`, `sticker_strokes` / `draw_stickers` / `auto_stickers`, `photo_box`, `make_polaroid`, `post_scale` / `post_layout`, `render_file` (shared by CLI and GUI), `read_captions`, CLI `main` |
 | `gui.py` | tkinter window; only imports from `polaroid.py` |
 | `test_polaroid.py` | Plain-assert self-check; `python test_polaroid.py` must print `all checks passed` |
 | `fonts/` | Schoolbell-Regular.ttf + its Apache licence |

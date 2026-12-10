@@ -23,6 +23,7 @@ PRESET = {
     "cool_shadows": (-6, 4, 12),      # R, G, B added to the darkest tones
     "softness": 0.7,                  # blur radius per 1000 px of width; 0 = sharp
     "grain": 7,                       # film grain strength; 0 = off
+    "texture": 0.6,                   # physical wear: clumpy grain, uneven edges, scratches, dust, paper tooth; 0 = off, 1 = heavy
 }
 
 # Named saturation levels for --saturation and the GUI dropdown. "film" is the PRESET default.
@@ -81,6 +82,118 @@ def film_look(img, p=PRESET):
     if p["grain"]:
         img = add_noise(img, p["grain"])
     return img
+
+
+def wear(img, amount, seed=""):
+    """Physical wear on a print's photo: grain that clumps in the mid-tones, darker uneven edges where the
+    developer spread, fine etched scratches, dust and a few fibres. amount 0 = off, 1 = heavy.
+    Marks are placed relative to the image size, so a preview and the full print match for the same seed."""
+    if amount <= 0:
+        return img
+    w, h = img.size
+    rnd = random.Random(seed)
+    # clumpy grain, strongest in the mid-tones, like real film
+    clump = Image.effect_noise((w // 2 + 1, h // 2 + 1), 22 * amount).resize((w, h), Image.BICUBIC)
+    mids = img.convert("L").point(lambda v: int(255 * (1 - abs(v - 140) / 140) ** 0.8))
+    grain = Image.composite(clump, Image.new("L", (w, h), 128), mids)
+    img = ImageChops.add(img, Image.merge("RGB", (grain,) * 3), offset=-128)
+
+    # developer spread: edges go darker and warmer, unevenly along each side
+    gw, gh = 64, 48
+    edge = Image.new("L", (gw, gh))
+    edge.putdata([int(255 * max(0.0, 1 - min(x + .5, gw - x - .5, y + .5, gh - y - .5) / 6) ** 2)
+                  for y in range(gh) for x in range(gw)])
+    blotch = Image.new("L", (7, 5))
+    blotch.putdata([rnd.randint(70, 255) for _ in range(35)])
+    edge = ImageChops.multiply(edge.resize((w, h), Image.BICUBIC), blotch.resize((w, h), Image.BICUBIC))
+    tinted = ImageChops.multiply(img, Image.new("RGB", (w, h), (190, 170, 140)))
+    img = Image.composite(tinted, img, edge.point(lambda v: int(v * min(1.0, amount * 1.2))))
+
+    # scratches cut into the emulsion: a light line with a dark lip beside it; dust; fibres
+    layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(layer)
+    px = max(1, round(w / 1500))
+    for _ in range(round(16 * amount)):
+        x, y = rnd.random() * w, rnd.uniform(-0.2, 0.9) * h
+        a = math.radians(90 + rnd.uniform(-12, 12))  # roller scratches run along the film path
+        length, drift = rnd.uniform(0.1, 0.6) * h, rnd.uniform(-0.01, 0.01) * w
+        pts = [(x + t * length * math.cos(a) + drift * t * t, y + t * length * math.sin(a)) for t in (i / 10 for i in range(11))]
+        alpha = rnd.randint(50, 130)
+        draw.line([(u + px, v) for u, v in pts], fill=(20, 15, 10, alpha // 2), width=px)
+        draw.line(pts, fill=(255, 252, 240, alpha), width=px)
+    for _ in range(round(110 * amount)):
+        x, y, r = rnd.random() * w, rnd.random() * h, rnd.uniform(0.4, 1.6) * px
+        shade = (255, 252, 240) if rnd.random() < 0.6 else (25, 20, 15)
+        draw.ellipse((x - r, y - r, x + r, y + r), fill=shade + (rnd.randint(70, 170),))
+    for _ in range(round(4 * amount)):
+        x, y, a = rnd.random() * w, rnd.random() * h, rnd.uniform(0, 2 * math.pi)
+        pts = [(x, y)]
+        for _ in range(14):  # a hair wanders as it lies
+            a += rnd.uniform(-0.5, 0.5)
+            x, y = x + math.cos(a) * w * 0.004, y + math.sin(a) * w * 0.004
+            pts.append((x, y))
+        draw.line(pts, fill=(30, 25, 20, 110), width=px)
+    return Image.alpha_composite(img.convert("RGBA"), layer).convert("RGB")
+
+
+def paper(size, amount):
+    """Off-white card with a faint pressed-fibre relief that grows with amount (the texture setting)."""
+    frame = add_noise(Image.new("RGB", size, PAPER), 3)
+    if amount <= 0:
+        return frame
+    fibres = Image.effect_noise((size[0] // 3, size[1] // 3), 30).resize(size, Image.BICUBIC)
+    lit = ImageChops.subtract(fibres, ImageChops.offset(fibres, 2, 2), offset=128)  # lit from the top-left; offset wraps, so no edge seam
+    relief = lit.point(lambda v: int(128 + (v - 128) * 0.3 * amount))
+    return ImageChops.add(frame, Image.merge("RGB", (relief,) * 3), offset=-128)
+
+
+def etch_strokes(photo, seed=""):
+    """White-pen hatching along the photo's skylines (bright above, darker below), like the hand-etched
+    mountain ridges in photo-dump posts. Returns pen strokes as lists of (x, y) in 0-1 photo coordinates."""
+    cols, rows = 160, 200
+    small = photo.convert("L").resize((cols, rows), Image.BOX).filter(ImageFilter.GaussianBlur(1))
+    px = small.load()
+    ridge = []
+    for c in range(cols):  # the strongest bright-to-dark step going down each column, in the top 80%
+        step, r = max((px[c, r - 3] - px[c, r + 3], r) for r in range(4, int(rows * 0.8)))
+        ridge.append(r if step > 28 else None)
+    runs, run = [], []
+    for c, r in enumerate(ridge + [None]):  # split into runs: a jump means a different edge
+        if r is not None and (not run or abs(r - run[-1][1]) <= 5):
+            run.append((c, r))
+            continue
+        if len(run) >= cols // 8:  # short runs are stray edges, not skylines
+            runs.append(run)
+        run = [(c, r)] if r is not None else []
+    rnd = random.Random(seed)
+    aspect = photo.width / photo.height
+    strokes = []
+    for run in runs:
+        ys = [r for _, r in run]
+        ys = [sum(ys[max(0, i - 1):i + 2]) / len(ys[max(0, i - 1):i + 2]) for i in range(len(ys))]  # light smoothing
+        line = [((c + 0.5) / cols, (y + 0.5) / rows) for (c, _), y in zip(run, ys)]
+        strokes.append(line)
+        x, end = line[0][0] + 0.01, line[-1][0]
+        while x < end:  # hatching hangs below the ridge, slanted like quick pen strokes
+            i = min(int(x * cols - line[0][0] * cols), len(line) - 1)
+            y = line[i][1] + 0.012
+            length = rnd.uniform(0.04, 0.1)
+            a = math.radians(rnd.uniform(55, 70))
+            strokes.append([(x, y), (x - length * math.cos(a) / aspect, y + length * math.sin(a))])
+            x += rnd.uniform(0.011, 0.016)
+    return strokes
+
+
+def draw_etch(img, strokes):
+    """Draw etch_strokes() on a photo in the same white pen as the doodles."""
+    if not strokes:
+        return img
+    layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(layer)
+    w, h = img.size
+    for stroke in strokes:
+        draw.line([(x * w, y * h) for x, y in stroke], fill=DOODLE + (225,), width=max(1, round(h * 0.004)), joint="curve")
+    return Image.alpha_composite(img.convert("RGBA"), layer).convert("RGB")
 
 
 def find_font(path=None):
@@ -228,9 +341,10 @@ def photo_box(fmt, s):
 
 
 def make_polaroid(photo, caption="", date="", font_path=None, preset=PRESET, fmt=None, px_per_mm=PX_PER_MM,
-                  focus=(0.5, 0.5), stickers=()):
+                  focus=(0.5, 0.5), stickers=(), etch=False, seed=""):
     """Build one print. focus picks which part of the photo survives the crop: (0, 0) keeps the top-left,
-    (0.5, 0.5) the centre. stickers is a list for draw_stickers(), or "auto" to place three doodles."""
+    (0.5, 0.5) the centre. stickers is a list for draw_stickers(), or "auto" to place three doodles.
+    etch=True hatches the skylines in white pen. seed fixes where scratches and dust land (use the file name)."""
     photo = ImageOps.exif_transpose(photo).convert("RGB")  # phones store rotation in EXIF
     fmt = fmt or pick_format(*photo.size)
     fw, fh = FORMATS[fmt][:2]
@@ -239,8 +353,12 @@ def make_polaroid(photo, caption="", date="", font_path=None, preset=PRESET, fmt
     pic = ImageOps.fit(photo, (x1 - x0, y1 - y0), Image.LANCZOS, centering=focus)
     if stickers == "auto":
         stickers = auto_stickers(pic, seed=f"{photo.size}{caption}")
-    frame = add_noise(Image.new("RGB", (fw * s, fh * s), PAPER), 3)  # faint paper texture
-    frame.paste(draw_stickers(film_look(pic, preset), stickers), (x0, y0))
+    texture = preset.get("texture", 0)
+    frame = paper((fw * s, fh * s), texture)
+    look = wear(film_look(pic, preset), texture, seed)
+    if etch:
+        look = draw_etch(look, etch_strokes(pic, seed))
+    frame.paste(draw_stickers(look, stickers), (x0, y0))
     ImageDraw.Draw(frame).rectangle([x0 - 2, y0 - 2, x1 + 1, y1 + 1], outline=EDGE, width=2)
     if caption:
         handwrite(frame, caption, (x0, y1, x1, fh * s), font_path)
@@ -276,6 +394,7 @@ def post_layout(print_img, seed=""):
 def render_file(path, out_dir, name=None, instagram=False, **options):
     """Make the print for one photo file and save it in out_dir as `name` (default <photo>_polaroid.jpg).
     instagram=True lays it on a 1080 x 1350 slide. Other options go to make_polaroid()."""
+    options.setdefault("seed", Path(path).name)
     with Image.open(path) as im:
         result = make_polaroid(im, **options)
     if instagram:
@@ -307,8 +426,11 @@ def main(argv=None):
     ap.add_argument("-s", "--saturation", choices=SATURATION_PRESETS, default="film", help="colour level (default: film)")
     ap.add_argument("--instagram", action="store_true", help="save as 1080x1350 Instagram slides, print slightly tilted")
     ap.add_argument("--doodles", action="store_true", help="add three white-pen doodles in plain areas such as sky")
+    ap.add_argument("--etch", action="store_true", help="hatch skylines and ridges in white pen")
+    ap.add_argument("-t", "--texture", type=float, default=PRESET["texture"],
+                    help=f"scratches, dust, uneven edges, paper relief: 0 = off, 1 = heavy (default: {PRESET['texture']})")
     args = ap.parse_args(argv)
-    preset = dict(PRESET, saturation=SATURATION_PRESETS[args.saturation])
+    preset = dict(PRESET, saturation=SATURATION_PRESETS[args.saturation], texture=args.texture)
 
     photos = []
     for p in args.inputs:
@@ -330,7 +452,7 @@ def main(argv=None):
         caption = read_captions(args.captions or f.parent / "captions.txt").get(f.name.lower(), args.caption)
         try:
             dest = render_file(f, args.out, instagram=args.instagram, caption=caption, date=args.date, font_path=font,
-                               preset=preset, stickers="auto" if args.doodles else ())
+                               preset=preset, stickers="auto" if args.doodles else (), etch=args.etch)
             print(f"{f.name} -> {dest}")
         except OSError as e:  # unreadable or unsupported file: skip it, keep the batch going
             print(f"Skipped {f.name}: {e}", file=sys.stderr)

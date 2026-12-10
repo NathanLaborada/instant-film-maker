@@ -11,6 +11,8 @@ Turn ordinary photos into scanned-looking instant-film prints: white frame, fade
 ## Features
 
 - **Instant-film look**: lifted blacks, softer contrast, warm highlights, cool shadows, slight blur and grain
+- **Physical texture**: clumpy mid-tone grain, darker uneven edges, fine scratches, dust and pressed-paper relief on the frame, with one strength setting (0 turns it off)
+- **Etched skylines**: white-pen hatching traced along mountain ridges and other skylines, like hand-drawn photo-dump edits
 - **Real Instax proportions**, picked automatically: wide for landscape photos, mini for portrait, square for square-ish
 - **Crayon-style captions** and a small date on the top border, auto-sized to fit (Schoolbell font included)
 - **Doodles**: white-pen stars, sparkles, suns, hearts and arrows. Click to place them, or let the tool put them in plain areas such as sky
@@ -48,9 +50,10 @@ On Windows, use `py` instead of `python` if `python` isn't on your PATH. On Linu
 2. **Caption and date**: select a photo and type. Enter starts a second caption line. **Use for all** copies the date to every photo.
 3. **Colour**: pick a level for this photo; **Use for all** copies it to every photo.
 4. **Crop**: drag the photo in the preview to choose which part stays inside the frame.
-5. **Doodles**: pick a doodle, then click the photo to place it. **Auto** replaces the doodles with three placed in plain areas; **Clear** removes them.
-6. **Instagram slides**: tick it to see and save each print on a 4:5 slide. Every photo gets its own tilt, and the tilt stays the same each time you save.
-7. **Save all…**: choose a folder. Files are numbered in list order (`01_IMG_0412_polaroid.jpg`, `02_…`) so they upload in the right order.
+5. **Doodles**: pick a doodle, then click the photo to place it. **Auto** replaces the doodles with three placed in plain areas; **Clear** removes them. **Etch skylines** hatches the photo's ridgelines in white pen (best on landscapes; photos without a clear skyline get nothing).
+6. **Texture**: the slider sets scratches, dust, uneven edges and paper relief for every photo. All the way left turns it off.
+7. **Instagram slides**: tick it to see and save each print on a 4:5 slide. Every photo gets its own tilt, and the tilt stays the same each time you save.
+8. **Save all…**: choose a folder. Files are numbered in list order (`01_IMG_0412_polaroid.jpg`, `02_…`) so they upload in the right order.
 
 The preview resizes to fit the window, however big the photo is. It's drawn at a lower resolution than the saved files so it keeps up with typing. If the photos' folder has a `captions.txt` (see below), its captions are filled in automatically.
 
@@ -74,6 +77,8 @@ IMG_0415.heic -> output\IMG_0415_polaroid.jpg
 | `-s`, `--saturation` | Colour level: `black-white`, `muted`, `natural`, `film`, `vivid` | `film` |
 | `--instagram` | Save as 1080 × 1350 slides with the print slightly tilted | off |
 | `--doodles` | Add three doodles in plain areas such as sky | off |
+| `--etch` | Hatch skylines and ridges in white pen | off |
+| `-t`, `--texture` | Scratches, dust, uneven edges, paper relief: `0` off, `1` heavy | `0.6` |
 | `--captions` | Path to a captions file | `captions.txt` next to the photos |
 | `--font` | A `.ttf` / `.otf` handwriting font | see [Fonts](#fonts) |
 
@@ -105,6 +110,7 @@ The film look lives in the `PRESET` dictionary at the top of [`polaroid.py`](pol
 | `cool_shadows` | RGB added to dark areas | `(0, 0, 0)` to turn off |
 | `softness` | Blur, scaled to image width | `0` for sharp |
 | `grain` | Film grain strength | `0` off, `12` heavy |
+| `texture` | Physical wear: clumpy grain, uneven edges, scratches, dust, paper relief. Overridden by `--texture` / the slider | `0` off, `1` heavy |
 
 Other knobs just below it: `CRAYON = False` for clean pen lettering, `TILT` for how far slides turn the print, `DOODLE` for the doodle colour, `PAPER` / `INK` / `TABLE` colours, and `PX_PER_MM` for print resolution (default 20 → 2160 × 1720 for wide prints).
 
@@ -125,10 +131,12 @@ Each photo goes through these steps in [`make_polaroid()`](polaroid.py):
 
 1. **Crop to film size.** The photo's shape picks an Instax format, and `ImageOps.fit` crops it to that film's picture area (99 × 62 mm for wide). Its `centering` is the crop focus you set by dragging.
 2. **Film look.** Saturation and contrast are adjusted, then a per-channel tone curve (one 256-entry lookup table per colour) does the fade and split toning in a single pass: `out = fade + x·(white_point − fade) + warm·x² + cool·(1 − x)²`. The squared terms keep the warm tint in the highlights and the cool tint in the shadows. A slight blur and zero-mean grain finish it.
-3. **Doodles.** Each doodle is a few pen strokes computed from simple geometry (a 10-point star, the parametric heart curve, rays for the sun and sparkle) and drawn in white. Auto-placement shrinks an edge-detected copy of the photo to an 8 × 6 grid, picks the calmest cells, favours the top where the sky usually is, and keeps doodles apart.
-4. **Print.** The photo goes onto off-white paper with its own faint texture and a thin edge line. Captions are rendered on a transparent layer, shrunk until they fit in two lines, then turned one degree.
-5. **Crayon.** The text's alpha mask is thickened (`MaxFilter`), its edges roughened (blur + noise + re-threshold), then multiplied by sideways-stretched noise that leaves gaps like wax skipping over paper.
-6. **Slide (optional).** The print is scaled onto a 1080 × 1350 background, turned up to ±3° (seeded by the filename, so it's repeatable) and given a blurred drop shadow.
+3. **Wear** (the texture setting). Coarse noise is added mostly in the mid-tones, where real film grain shows. The edges are darkened and warmed through a mask whose strength varies along each side, like unevenly spread developer. Hairline scratches (a light line with a dark lip beside it, running roughly along the film path), dust specks and a few fibres are drawn on top. Positions come from a generator seeded by the file name, so the preview and the saved file match.
+4. **Etch (optional).** A 160 × 200 greyscale copy of the photo is searched column by column for the strongest bright-to-dark step: where sky meets land. Neighbouring columns that agree become a ridge line, and short slanted pen strokes are hung below it.
+5. **Doodles.** Each doodle is a few pen strokes computed from simple geometry (a 10-point star, the parametric heart curve, rays for the sun and sparkle) and drawn in white. Auto-placement shrinks an edge-detected copy of the photo to an 8 × 6 grid, picks the calmest cells, favours the top where the sky usually is, and keeps doodles apart.
+6. **Print.** The photo goes onto off-white paper with its own faint texture (plus a pressed-fibre relief that grows with the texture setting) and a thin edge line. Captions are rendered on a transparent layer, shrunk until they fit in two lines, then turned one degree.
+7. **Crayon.** The text's alpha mask is thickened (`MaxFilter`), its edges roughened (blur + noise + re-threshold), then multiplied by sideways-stretched noise that leaves gaps like wax skipping over paper.
+8. **Slide (optional).** The print is scaled onto a 1080 × 1350 background, turned up to ±3° (seeded by the filename, so it's repeatable) and given a blurred drop shadow.
 
 The window ([`gui.py`](gui.py)) is a thin tkinter layer over the same functions. Its preview re-renders at a smaller scale that fits the window, and maps clicks and drags back onto the photo to place doodles and move the crop.
 
@@ -147,7 +155,7 @@ The app appears in `dist/` (about 40 MB, since it carries Python, Pillow and the
 python test_polaroid.py
 ```
 
-Covers frame sizes for all three formats, the tone curve, colour presets, crayon lettering at every text size, crop focus, every doodle, auto-placement, slide layout, saving, `.heic` (when pillow-heif is installed) and the captions file. The checks are plain `test_*` functions, so `pytest` collects them too.
+Covers frame sizes for all three formats, the tone curve, colour presets, crayon lettering at every text size, crop focus, every doodle, auto-placement, texture on/off, skyline etching, slide layout, saving, `.heic` (when pillow-heif is installed) and the captions file. The checks are plain `test_*` functions, so `pytest` collects them too.
 
 ## Known limitations
 
