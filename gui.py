@@ -3,6 +3,7 @@ preview, save.
 
 Run: python gui.py
 """
+import os
 import sys
 import tkinter as tk
 from pathlib import Path
@@ -30,81 +31,154 @@ except (AttributeError, OSError):
     pass
 
 
+# Colours: warm paper for the controls, a dark "light table" behind the print so it stands out.
+BG, FIELD, LINE = "#f3efe7", "#fffdf8", "#ddd5c6"
+INK, MUTED = "#2a2d42", "#8a8274"
+ACCENT, ACCENT_DARK = "#d9603b", "#b94e2e"
+STAGE = "#34302c"
+FONT = ("Segoe UI", 10)
+
+
+class Tip:
+    """Hover hint for a widget, shown after a short pause."""
+    def __init__(self, widget, text):
+        self.widget, self.text, self.win, self.job = widget, text, None, None
+        widget.bind("<Enter>", lambda e: self.schedule(), add="+")
+        widget.bind("<Leave>", lambda e: self.hide(), add="+")
+        widget.bind("<ButtonPress>", lambda e: self.hide(), add="+")
+
+    def schedule(self):
+        self.job = self.widget.after(450, self.show)
+
+    def show(self):
+        w = self.widget
+        self.win = tk.Toplevel(w)
+        self.win.wm_overrideredirect(True)
+        self.win.geometry(f"+{w.winfo_rootx() + 8}+{w.winfo_rooty() + w.winfo_height() + 4}")
+        tk.Label(self.win, text=self.text, bg=INK, fg="white", font=("Segoe UI", 9), padx=8, pady=4,
+                 wraplength=260, justify="left").pack()
+
+    def hide(self):
+        if self.job:
+            self.widget.after_cancel(self.job)
+            self.job = None
+        if self.win:
+            self.win.destroy()
+            self.win = None
+
+
 class App(BaseTk):
     def __init__(self):
         super().__init__()
         self.title("Instant Film Maker")
         self.geometry(f"{int(self.winfo_screenwidth() * 0.8)}x{int(self.winfo_screenheight() * 0.8)}")
+        self.configure(bg=BG)
+        self.setup_style()
         self.font = polaroid.find_font()
         self.photos = []   # paths, in list (= carousel) order
-        self.text = {}     # path -> settings dict, see new_settings()
+        self.text = {}     # path -> settings dict, see add_paths()
         self.thumbs = {}   # path -> downsized copy, so previews stay fast
         self.current = None
         self.pending = None
         self.view = None   # how the last preview maps back onto the photo; see render_preview()
         self.press = None  # mouse-down state for click-vs-drag on the preview
+        self.saved_to = None
 
-        side = ttk.Frame(self, padding=10)
+        side = ttk.Frame(self, padding=(16, 12, 16, 12))
         side.pack(side="left", fill="y")
+        ttk.Label(side, text="Instant Film Maker", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(side, text="Scanned instant-film prints for your photo dump", style="Hint.TLabel").pack(anchor="w")
+
+        # Export sits at the bottom so it is always visible, however tall the window is.
+        bottom = ttk.Frame(side)
+        bottom.pack(side="bottom", fill="x")
+        self.section(bottom, "EXPORT")
+        self.instagram = tk.BooleanVar(value=False)
+        self.tip(ttk.Checkbutton(bottom, text="Instagram slides (4:5, tilted print)", variable=self.instagram,
+                                 command=self.render_preview), "Lay each print on a 1080 × 1350 slide with a slight tilt "
+                                                              "and a soft shadow, ready for a carousel.").pack(anchor="w")
+        row = self.row(bottom)  # Save, plus Open folder beside it once something is saved (same height, so
+        row.pack_configure(pady=(8, 4))  # the panel never grows and pushes other controls out of view)
+        self.save_btn = ttk.Button(row, text="Save all…", style="Accent.TButton", command=self.save_all)
+        self.tip(self.save_btn, "Save every photo, numbered in list order so the carousel uploads in order. (Ctrl+S)")
+        self.save_btn.pack(side="left", fill="both", expand=True)
+        self.open_btn = self.tip(ttk.Button(row, text="Open folder", command=self.open_folder),
+                                 "Show the saved prints in File Explorer.")
+        self.progress = ttk.Progressbar(bottom, mode="determinate")
+        hint = "Add or drop photos to start." if DND_FILES else "Add photos to start."
+        self.status = ttk.Label(bottom, text=hint, style="Hint.TLabel")
+        self.status.pack(anchor="w", pady=(4, 0))
+
+        head = self.section(side, "PHOTOS")
+        self.count = ttk.Label(head, text="", style="Section.TLabel")
+        self.count.pack(side="right")
         row = self.row(side)
-        ttk.Button(row, text="Add photos…", command=self.add_photos).pack(side="left", fill="x", expand=True)
-        ttk.Button(row, text="Remove photo", command=self.remove_selected).pack(side="left", fill="x", expand=True)
-        self.listbox = tk.Listbox(side, width=32, height=6, exportselection=False)
-        self.listbox.pack(fill="both", expand=True, pady=(8, 2))
+        self.tip(self.button(row, "+ Add photos…", self.add_photos), "Choose photos, or drag them onto the window. (Ctrl+O)")
+        self.tip(self.button(row, "Remove", self.remove_selected), "Take the selected photo out of the list. (Delete)")
+        self.listbox = tk.Listbox(side, width=34, height=5, exportselection=False, font=FONT, bg=FIELD, fg=INK,
+                                  selectbackground=ACCENT, selectforeground="white", activestyle="none", relief="flat",
+                                  highlightthickness=1, highlightbackground=LINE, highlightcolor=ACCENT)
+        self.listbox.pack(fill="both", expand=True, pady=(6, 4))
         self.listbox.bind("<<ListboxSelect>>", lambda e: self.show_selected())
         self.listbox.bind("<Delete>", lambda e: self.remove_selected())
         row = self.row(side)
-        ttk.Button(row, text="▲ Move up", command=lambda: self.move(-1)).pack(side="left", fill="x", expand=True)
-        ttk.Button(row, text="▼ Move down", command=lambda: self.move(1)).pack(side="left", fill="x", expand=True)
+        self.tip(self.button(row, "▲ Up", lambda: self.move(-1)), "Move earlier in the carousel.")
+        self.tip(self.button(row, "▼ Down", lambda: self.move(1)), "Move later in the carousel.")
 
-        ttk.Label(side, text="Caption (Enter = new line)").pack(anchor="w", pady=(10, 0))
-        self.caption = tk.Text(side, width=32, height=3, wrap="word", font=("Segoe UI", 10))
-        self.caption.pack(fill="x")
-        ttk.Label(side, text="Date (top border)").pack(anchor="w", pady=(8, 0))
+        self.section(side, "THIS PHOTO")
         row = self.row(side)
-        self.date = ttk.Entry(row)
+        ttk.Label(row, text="Caption").pack(side="left")
+        ttk.Label(row, text="Enter = new line", style="Hint.TLabel").pack(side="right")
+        self.caption = tk.Text(side, width=34, height=2, wrap="word", font=FONT, bg=FIELD, fg=INK, relief="flat",
+                               highlightthickness=1, highlightbackground=LINE, highlightcolor=ACCENT, padx=6, pady=4,
+                               insertbackground=INK)
+        self.caption.pack(fill="x", pady=(2, 6))
+        self.date = ttk.Entry(self.field(side, "Date"), width=14)
         self.date.pack(side="left", fill="x", expand=True)
-        ttk.Button(row, text="Use for all", command=lambda: self.copy_to_all("date")).pack(side="left")
+        self.tip(self.button(self.date.master, "Use for all", lambda: self.copy_to_all("date"), expand=False),
+                 "Put this date on every photo.")
         for field in (self.caption, self.date):
             field.bind("<KeyRelease>", lambda e: self.store_text())
-
-        ttk.Label(side, text="Colour").pack(anchor="w", pady=(8, 0))
-        row = self.row(side)
-        self.colour = ttk.Combobox(row, state="readonly", values=list(polaroid.SATURATION_PRESETS), width=14)
+        self.colour = ttk.Combobox(self.field(side, "Colour"), state="readonly", values=list(polaroid.SATURATION_PRESETS), width=12)
         self.colour.pack(side="left", fill="x", expand=True)
         self.colour.bind("<<ComboboxSelected>>", lambda e: self.set_value("colour", self.colour.get()))
-        ttk.Button(row, text="Use for all", command=lambda: self.copy_to_all("colour")).pack(side="left")
-
-        ttk.Label(side, text="Doodle: pick one, then click the photo").pack(anchor="w", pady=(8, 0))
-        row = self.row(side)
-        self.doodle = ttk.Combobox(row, state="readonly", values=[NO_DOODLE, *polaroid.STICKERS], width=10)
+        self.tip(self.button(self.colour.master, "Use for all", lambda: self.copy_to_all("colour"), expand=False),
+                 "Use this colour level on every photo.")
+        self.doodle = ttk.Combobox(self.field(side, "Doodle"), state="readonly", values=[NO_DOODLE, *polaroid.STICKERS], width=8)
         self.doodle.set(NO_DOODLE)
         self.doodle.pack(side="left", fill="x", expand=True)
-        ttk.Button(row, text="Auto", command=self.auto_doodles).pack(side="left")
-        ttk.Button(row, text="Clear", command=lambda: self.set_value("stickers", [])).pack(side="left")
+        self.tip(self.doodle, "Pick a doodle, then click the photo to place it.")
+        self.tip(self.button(self.doodle.master, "Auto", self.auto_doodles, expand=False),
+                 "Replace the doodles with three placed in plain areas, such as sky.")
+        self.tip(self.button(self.doodle.master, "Clear", lambda: self.set_value("stickers", []), expand=False),
+                 "Remove this photo's doodles.")
         self.etch = tk.BooleanVar(value=False)
-        ttk.Checkbutton(side, text="Etch skylines (white-pen hatching)", variable=self.etch,
-                        command=lambda: self.set_value("etch", self.etch.get())).pack(anchor="w", pady=(6, 0))
-        ttk.Label(side, text="Drag the photo to choose what the crop keeps.", foreground="#666").pack(anchor="w", pady=(6, 0))
+        self.tip(ttk.Checkbutton(side, text="Etch skylines (white-pen hatching)", variable=self.etch,
+                                 command=lambda: self.set_value("etch", self.etch.get())),
+                 "Trace ridges and skylines with white pen strokes. Best on landscapes; photos without "
+                 "a clear skyline stay as they are.").pack(anchor="w", pady=(6, 0))
+        hint = ttk.Label(side, text="Drag the photo to move the crop · click it to place a doodle", style="Hint.TLabel")
+        hint.pack(anchor="w", pady=(4, 0))
 
-        ttk.Label(side, text="Texture: scratches, dust, paper (all photos)").pack(anchor="w", pady=(8, 0))
+        self.section(side, "ALL PHOTOS")
+        row = self.row(side)
+        ttk.Label(row, text="Texture").pack(side="left")
+        self.texture_value = ttk.Label(row, style="Hint.TLabel")
+        self.texture_value.pack(side="right")
         self.texture = tk.DoubleVar(value=polaroid.PRESET["texture"])
-        ttk.Scale(side, from_=0, to=1, variable=self.texture, command=lambda v: self.schedule_preview()).pack(fill="x")
-
-        self.instagram = tk.BooleanVar(value=False)
-        ttk.Checkbutton(side, text="Instagram slides (4:5, tilted print)", variable=self.instagram,
-                        command=self.render_preview).pack(anchor="w", pady=(10, 0))
-        ttk.Button(side, text="Save all…", command=self.save_all).pack(fill="x", pady=(8, 0))
-        hint = "Add or drop photos to start." if DND_FILES else "Add photos to start."
-        self.status = ttk.Label(side, text=hint, wraplength=280)
-        self.status.pack(anchor="w", pady=8)
+        self.tip(ttk.Scale(side, from_=0, to=1, variable=self.texture, command=lambda v: self.on_texture()),
+                 "Scratches, dust, uneven edges and paper relief. All the way left turns it off.").pack(fill="x")
+        self.on_texture(preview=False)
 
         # The preview is placed (not packed) inside the area, so its size never pushes the window around;
         # it is re-rendered to fit whenever the area changes size.
-        self.area = ttk.Frame(self)
-        self.area.pack(side="right", fill="both", expand=True, padx=10, pady=10)
+        self.area = ttk.Frame(self, style="Stage.TFrame")
+        self.area.pack(side="right", fill="both", expand=True)
         self.area.bind("<Configure>", lambda e: self.schedule_preview())
-        self.preview = tk.Label(self.area, bd=0, highlightthickness=0, cursor="fleur")
+        # With no image the preview label shows its text instead: the empty-window hint, which opens the picker.
+        drop = "Drop photos here\n\nor click to choose them (Ctrl+O)" if DND_FILES else "Click to choose photos (Ctrl+O)"
+        self.preview = tk.Label(self.area, bd=0, highlightthickness=0, cursor="hand2", bg=STAGE, text=drop,
+                                fg="#bdb3a4", font=("Segoe UI", 14), justify="center")
         self.preview.place(relx=0.5, rely=0.5, anchor="center")
         self.preview.bind("<ButtonPress-1>", self.on_press)
         self.preview.bind("<B1-Motion>", self.on_drag)
@@ -113,14 +187,98 @@ class App(BaseTk):
             for widget in (self.listbox, self.area, self.preview):
                 widget.drop_target_register(DND_FILES)
                 widget.dnd_bind("<<Drop>>", lambda e: self.add_paths(self.tk.splitlist(e.data)))
+        for key, action in (("<Control-o>", self.add_photos), ("<Control-s>", self.save_all)):
+            self.bind(key, lambda e, a=action: a())
+            self.caption.bind(key, lambda e, a=action: (a(), "break")[1])  # Text would otherwise insert a line
         self.update_idletasks()  # never shrink the window so far that the controls get cut off
+        for label in (hint, self.status):  # wrap long text at the panel's width
+            label.config(wraplength=side.winfo_reqwidth() - 32)
         self.minsize(side.winfo_reqwidth() + 300, side.winfo_reqheight())
+
+    def setup_style(self):
+        s = ttk.Style(self)
+        s.theme_use("clam")  # the one built-in theme that takes custom colours everywhere
+        s.configure(".", background=BG, foreground=INK, font=FONT, bordercolor=LINE, lightcolor=BG, darkcolor=BG,
+                    troughcolor=LINE, focuscolor=ACCENT, selectbackground=ACCENT, selectforeground="white")
+        s.configure("TButton", padding=(8, 4), background=FIELD, bordercolor=LINE)
+        s.map("TButton", background=[("pressed", "#e6ded0"), ("active", "#efe9de")])
+        s.configure("Accent.TButton", background=ACCENT, foreground="white", bordercolor=ACCENT_DARK,
+                    font=("Segoe UI Semibold", 11), padding=(10, 8))
+        s.map("Accent.TButton", background=[("pressed", ACCENT_DARK), ("active", ACCENT_DARK)])
+        s.configure("TEntry", fieldbackground=FIELD, padding=5)
+        s.configure("TCombobox", fieldbackground=FIELD, background=FIELD, arrowcolor=INK, padding=4)
+        s.map("TCombobox", fieldbackground=[("readonly", FIELD)], selectbackground=[("readonly", FIELD)],
+              selectforeground=[("readonly", INK)])
+        self.option_add("*TCombobox*Listbox.background", FIELD)
+        self.option_add("*TCombobox*Listbox.selectBackground", ACCENT)
+        self.option_add("*TCombobox*Listbox.font", FONT)
+        px = self.winfo_fpixels("1p")  # widget parts are sized in pixels, so scale them with the display
+        s.configure("TCheckbutton", indicatorsize=round(11 * px), indicatormargin=(0, 0, round(5 * px), 0))
+        s.configure("TCheckbutton", indicatorbackground=FIELD, indicatorforeground="white", upperbordercolor=LINE,
+                    lowerbordercolor=LINE)
+        s.map("TCheckbutton", background=[("active", BG)], indicatorbackground=[("selected", ACCENT)],
+              upperbordercolor=[("selected", ACCENT_DARK)], lowerbordercolor=[("selected", ACCENT_DARK)])
+        s.configure("TCombobox", arrowsize=round(10 * px))
+        s.configure("Horizontal.TScale", background=ACCENT, lightcolor=ACCENT, darkcolor=ACCENT, bordercolor=ACCENT_DARK,
+                    troughcolor=LINE, gripcount=0, sliderlength=round(14 * px), sliderthickness=round(14 * px))
+        s.map("Horizontal.TScale", background=[("active", ACCENT_DARK)])
+        s.configure("TProgressbar", background=ACCENT, troughcolor=LINE, lightcolor=ACCENT, darkcolor=ACCENT, thickness=6)
+        s.configure("Title.TLabel", font=("Segoe UI Semibold", 17))
+        s.configure("Section.TLabel", foreground=MUTED, font=("Segoe UI Semibold", 9))
+        s.configure("Hint.TLabel", foreground=MUTED, font=("Segoe UI", 9))
+        s.configure("Stage.TFrame", background=STAGE)
+        s.configure("TSeparator", background=LINE)
 
     @staticmethod
     def row(parent):
         frame = ttk.Frame(parent)
         frame.pack(fill="x")
         return frame
+
+    @staticmethod
+    def section(parent, title):
+        """A small grey heading with a rule, starting a group of controls. Returns the heading row."""
+        head = ttk.Frame(parent)
+        head.pack(fill="x", pady=(16, 6))
+        ttk.Label(head, text=title, style="Section.TLabel").pack(side="left")
+        ttk.Separator(head).pack(side="left", fill="x", expand=True, padx=(8, 8), pady=(2, 0))
+        return head
+
+    def field(self, parent, label):
+        """A row with a fixed-width label on the left; returns the row for the control(s)."""
+        row = self.row(parent)
+        row.pack_configure(pady=2)
+        ttk.Label(row, text=label, width=7).pack(side="left")
+        return row
+
+    @staticmethod
+    def button(parent, text, command, expand=True):
+        b = ttk.Button(parent, text=text, command=command)
+        b.pack(side="left", fill="x", expand=expand, padx=(4, 0) if not expand else 0)
+        return b
+
+    @staticmethod
+    def tip(widget, text):
+        Tip(widget, text)
+        return widget
+
+    def on_texture(self, preview=True):
+        self.texture_value.config(text="off" if self.texture.get() < 0.01 else f"{self.texture.get():.0%}")
+        if preview:
+            self.schedule_preview(delay=120)
+
+    def refresh_list(self):
+        """Redraw the photo list with carousel numbers."""
+        self.listbox.delete(0, "end")
+        for i, p in enumerate(self.photos, 1):
+            self.listbox.insert("end", f" {i:02d}   {p.name}")
+        n = len(self.photos)
+        self.count.config(text=f"{n} photo{'' if n == 1 else 's'}" if n else "")
+        self.preview.config(cursor="fleur" if n else "hand2")
+
+    def open_folder(self):
+        if self.saved_to and hasattr(os, "startfile"):
+            os.startfile(self.saved_to)
 
     # ---- photo list -------------------------------------------------------------------------------
     def add_photos(self):
@@ -137,9 +295,9 @@ class App(BaseTk):
             self.text[p] = {"caption": caps.get(p.name.lower(), ""), "date": "", "colour": "film",
                             "focus": (0.5, 0.5), "stickers": [], "etch": False}
             self.photos.append(p)
-            self.listbox.insert("end", p.name)
-        if self.photos and self.current is None:
-            self.select(0)
+        self.refresh_list()
+        if self.photos:  # keep the photo being edited selected; otherwise show the first
+            self.select(self.photos.index(self.current) if self.current in self.photos else 0)
 
     def remove_selected(self):
         sel = self.listbox.curselection()
@@ -149,7 +307,7 @@ class App(BaseTk):
         p = self.photos.pop(i)
         del self.text[p]
         self.thumbs.pop(p, None)
-        self.listbox.delete(i)
+        self.refresh_list()
         self.current = None
         if self.photos:
             self.select(min(i, len(self.photos) - 1))
@@ -165,9 +323,7 @@ class App(BaseTk):
             return
         i, j = sel[0], sel[0] + step
         self.photos[i], self.photos[j] = self.photos[j], self.photos[i]
-        name = self.listbox.get(i)
-        self.listbox.delete(i)
-        self.listbox.insert(j, name)
+        self.refresh_list()
         self.select(j)
 
     def select(self, i):
@@ -258,7 +414,7 @@ class App(BaseTk):
             img = out.resize((max(1, round(out.width * g)), max(1, round(out.height * g))), Image.LANCZOS)
         self.tk_img = ImageTk.PhotoImage(img)  # keep a reference or Tk shows nothing
         self.preview.config(image=self.tk_img)
-        self.status.config(text=f"Showing {p.name}")
+        self.status.config(text=f"Photo {self.photos.index(p) + 1} of {len(self.photos)} · {fmt} print")
 
     def to_photo(self, x, y):
         """Screen point on the preview -> (0-1, 0-1) across the photo. Ignores the slide tilt (at most 3°)."""
@@ -296,6 +452,9 @@ class App(BaseTk):
         self.schedule_preview(delay=60)
 
     def on_release(self, e):
+        if not self.photos:  # the empty preview is a big "choose photos" button
+            self.add_photos()
+            return
         press, self.press = self.press, None
         if not press or press["dragged"] or self.doodle.get() == NO_DOODLE:
             return
@@ -315,8 +474,12 @@ class App(BaseTk):
 
     def save_to(self, out):
         saved, failed = 0, []
+        self.open_btn.pack_forget()
+        self.progress.config(maximum=len(self.photos), value=0)
+        self.progress.pack(fill="x", pady=(2, 2), before=self.status)
+        self.save_btn.state(["disabled"])
         for i, p in enumerate(self.photos, 1):
-            self.status.config(text=f"Saving {p.name}…")
+            self.status.config(text=f"Saving {i} of {len(self.photos)}: {p.name}…")
             self.update_idletasks()
             t = self.text[p]
             try:  # numbered names keep the carousel order when uploading
@@ -327,7 +490,13 @@ class App(BaseTk):
                 saved += 1
             except OSError as e:
                 failed.append(f"{p.name}: {e}")
-        self.status.config(text=f"Saved {saved} print(s) to {out}")
+            self.progress.config(value=i)
+        self.save_btn.state(["!disabled"])
+        self.progress.pack_forget()
+        self.saved_to = out
+        self.status.config(text=f"Saved {saved} print{'' if saved == 1 else 's'} to {out}")
+        if saved and hasattr(os, "startfile"):
+            self.open_btn.pack(side="left", fill="y", padx=(6, 0))
         if failed:
             messagebox.showwarning("Some photos were skipped", "\n".join(failed))
 

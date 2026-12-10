@@ -46,16 +46,16 @@ On Windows, use `py` instead of `python` if `python` isn't on your PATH. On Linu
 
 ![The Instant Film Maker window: photo list and settings on the left, a tilted Instagram slide preview on the right](docs/gui.jpg)
 
-1. **Add photos**: click **Add photos…**, drag photos or whole folders from File Explorer onto the window, or drop them on the `.exe` icon. **Remove photo** (or the Delete key) takes one out; **▲ Move up / ▼ Move down** sets the carousel order.
+1. **Add photos**: click **+ Add photos…** (or Ctrl+O, or click the empty preview), drag photos or whole folders from File Explorer onto the window, or drop them on the `.exe` icon. **Remove** (or the Delete key) takes one out; **▲ Up / ▼ Down** sets the carousel order, shown as the number before each name.
 2. **Caption and date**: select a photo and type. Enter starts a second caption line. **Use for all** copies the date to every photo.
 3. **Colour**: pick a level for this photo; **Use for all** copies it to every photo.
 4. **Crop**: drag the photo in the preview to choose which part stays inside the frame.
 5. **Doodles**: pick a doodle, then click the photo to place it. **Auto** replaces the doodles with three placed in plain areas; **Clear** removes them. **Etch skylines** hatches the photo's ridgelines in white pen (best on landscapes; photos without a clear skyline get nothing).
 6. **Texture**: the slider sets scratches, dust, uneven edges and paper relief for every photo. All the way left turns it off.
 7. **Instagram slides**: tick it to see and save each print on a 4:5 slide. Every photo gets its own tilt, and the tilt stays the same each time you save.
-8. **Save all…**: choose a folder. Files are numbered in list order (`01_IMG_0412_polaroid.jpg`, `02_…`) so they upload in the right order.
+8. **Save all…** (Ctrl+S): choose a folder. A progress bar shows while it saves, then **Open folder** shows the results. Files are numbered in list order (`01_IMG_0412_polaroid.jpg`, `02_…`) so they upload in the right order.
 
-The preview resizes to fit the window, however big the photo is. It's drawn at a lower resolution than the saved files so it keeps up with typing. If the photos' folder has a `captions.txt` (see below), its captions are filled in automatically.
+Controls are grouped into **This photo**, **All photos** and **Export**; hover over any button for a short explanation. The preview resizes to fit the window, however big the photo is. It's drawn at a lower resolution than the saved files so it keeps up with typing. If the photos' folder has a `captions.txt` (see below), its captions are filled in automatically.
 
 ## Command line
 
